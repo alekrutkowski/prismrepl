@@ -36,7 +36,8 @@ repl_config(
   ai_provider = "mistral",
   ai_url = NULL,
   match_pairs = TRUE,
-  commands_file = repl_commands_file(settings_file)
+  commands_file = repl_commands_file(settings_file),
+  command_prefix = ":"
 )
 }
 \arguments{
@@ -99,7 +100,7 @@ always disables colors; automatic color detection respects \code{NO_COLOR}.}
 \item{settings_file}{Preferences path, normally \code{\link[=repl_settings_file]{repl_settings_file()}}.
 \code{NULL} disables both reading and writing preferences.}
 
-\item{persist}{Save appearance, editing, AI-provider and shortcut changes made by console
+\item{persist}{Save appearance, editing, command-prefix, AI-provider and shortcut changes made by console
 commands. \code{FALSE} still reads existing preferences at startup.}
 
 \item{keybindings}{Named shortcut overrides; see \code{\link[=repl_keybindings]{repl_keybindings()}}.}
@@ -116,7 +117,7 @@ Disabled by default; enable only when the terminal supports DEC mode 2026.}
 delimiters by nesting level. Requires color support. Defaults to \code{TRUE}.}
 
 \item{autopair}{Automatically insert matching delimiters while typing R code.
-Paste, completion, recalled history and colon commands remain literal.
+Paste, completion, recalled history and console commands remain literal.
 Defaults to \code{TRUE}.}
 
 \item{ai_provider}{Browser destination for error explanations; see
@@ -135,12 +136,17 @@ only commands explicitly registered for this R session with \code{file = NULL}.
 A temporary \code{settings_file = NULL} also defaults to session-only commands.
 Relative paths are resolved when this configuration is created, so changing
 the working directory keeps the selected registry.}
+
+\item{command_prefix}{Preferred command character or its name from
+\code{\link[=repl_command_prefixes]{repl_command_prefixes()}}. Defaults to the saved choice, or \code{":"}.
+Menus, hints and inserted commands use this character. All supported
+prefixes remain accepted when entering commands.}
 }
 \value{
 A validated \code{prismrepl_config} list.
 }
 \description{
-Saved appearance, editing, AI-provider and keyboard preferences supply defaults. Explicit
+Saved appearance, editing, command-prefix, AI-provider and keyboard preferences supply defaults. Explicit
 arguments take precedence. This function only reads preferences; it never
 writes files or changes terminal modes, options, or environment variables.
 }

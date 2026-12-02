@@ -1,6 +1,6 @@
 #' Configure the Interactive Console
 #'
-#' Saved appearance, editing, AI-provider and keyboard preferences supply defaults. Explicit
+#' Saved appearance, editing, command-prefix, AI-provider and keyboard preferences supply defaults. Explicit
 #' arguments take precedence. This function only reads preferences; it never
 #' writes files or changes terminal modes, options, or environment variables.
 #'
@@ -41,7 +41,7 @@
 #'   always disables colors; automatic color detection respects `NO_COLOR`.
 #' @param settings_file Preferences path, normally [repl_settings_file()].
 #'   `NULL` disables both reading and writing preferences.
-#' @param persist Save appearance, editing, AI-provider and shortcut changes made by console
+#' @param persist Save appearance, editing, command-prefix, AI-provider and shortcut changes made by console
 #'   commands. `FALSE` still reads existing preferences at startup.
 #' @param keybindings Named shortcut overrides; see [repl_keybindings()].
 #' @param mouse Enable clicks, drag selection, Ctrl-drag rectangles, copying,
@@ -53,7 +53,7 @@
 #' @param rainbow Color matching parentheses, brackets, braces and quote
 #'   delimiters by nesting level. Requires color support. Defaults to `TRUE`.
 #' @param autopair Automatically insert matching delimiters while typing R code.
-#'   Paste, completion, recalled history and colon commands remain literal.
+#'   Paste, completion, recalled history and console commands remain literal.
 #'   Defaults to `TRUE`.
 #' @param match_pairs Highlight both endpoints when the cursor is on or just
 #'   after a matching bracket or quote, including compound raw-string delimiters.
@@ -68,6 +68,10 @@
 #'   A temporary `settings_file = NULL` also defaults to session-only commands.
 #'   Relative paths are resolved when this configuration is created, so changing
 #'   the working directory keeps the selected registry.
+#' @param command_prefix Preferred command character or its name from
+#'   [repl_command_prefixes()]. Defaults to the saved choice, or `":"`.
+#'   Menus, hints and inserted commands use this character. All supported
+#'   prefixes remain accepted when entering commands.
 #' @return A validated `prismrepl_config` list.
 #' @export
 #' @examples
@@ -84,7 +88,7 @@ repl_config <- function(theme = "auto", pipe = "|>", color = NULL,
                         persist = TRUE, keybindings = NULL, mouse = TRUE,
                         synchronize = FALSE, rainbow = TRUE, autopair = TRUE,
                         ai_provider = "mistral", ai_url = NULL, match_pairs = TRUE,
-                        commands_file = repl_commands_file(settings_file)) {
+                        commands_file = repl_commands_file(settings_file), command_prefix = ":") {
   stopifnot("settings_file must be NULL or a nonempty path" = is.null(settings_file) || .is_text(settings_file),
             "commands_file must be NULL or a nonempty path" = is.null(commands_file) || .is_text(commands_file),
             "persist must be logical" = .is_flag(persist),
@@ -99,6 +103,8 @@ repl_config <- function(theme = "auto", pipe = "|>", color = NULL,
   if (missing(rainbow) && !is.null(preferences$rainbow)) rainbow <- preferences$rainbow
   if (missing(autopair) && !is.null(preferences$autopair)) autopair <- preferences$autopair
   if (missing(match_pairs) && !is.null(preferences$match_pairs)) match_pairs <- preferences$match_pairs
+  if (missing(command_prefix) && !is.null(preferences$command_prefix)) command_prefix <- preferences$command_prefix
+  command_prefix <- .normalize_command_prefix(command_prefix)
   if (missing(ai_provider) && !is.null(preferences$ai_provider)) ai_provider <- preferences$ai_provider
   if (missing(ai_url) && !is.null(preferences$ai_url)) ai_url <- preferences$ai_url
   .ai_target(ai_provider, ai_url)
@@ -157,6 +163,7 @@ repl_config <- function(theme = "auto", pipe = "|>", color = NULL,
     color_depth_requested = color_depth_requested,
     settings_file = if (is.null(settings_file)) NULL else path.expand(settings_file),
     commands_file = if (is.null(commands_file)) NULL else .custom_command_key(commands_file),
+    command_prefix = command_prefix,
     persist = persist, keybindings = keybindings, key_lookup = .key_lookup(keybindings),
     mouse = mouse, synchronize = synchronize, rainbow = rainbow, autopair = autopair,
     match_pairs = match_pairs,

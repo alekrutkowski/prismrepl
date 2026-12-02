@@ -4,7 +4,7 @@
 \alias{repl_add_command}
 \alias{repl_custom_commands}
 \alias{repl_remove_command}
-\title{Define Persistent Custom Colon Commands}
+\title{Define Persistent Custom Console Commands}
 \usage{
 repl_add_command(
   name,
@@ -16,12 +16,12 @@ repl_add_command(
   external = FALSE
 )
 
-repl_custom_commands(file = repl_commands_file())
+repl_custom_commands(file = repl_commands_file(), command_prefix = ":")
 
 repl_remove_command(name, file = repl_commands_file())
 }
 \arguments{
-\item{name}{Command name, optionally prefixed with a colon. Removal also
+\item{name}{Command name, optionally prefixed with a supported character. Removal also
 accepts a custom alias.}
 
 \item{fun}{An ordinary R function, including functions with no arguments or
@@ -38,6 +38,9 @@ session-only commands without reading or writing a file.}
 
 \item{external}{Temporarily restore the ordinary terminal while this command
 runs, for programs requiring terminal input. Defaults to \code{FALSE}.}
+
+\item{command_prefix}{Prefix used in returned command metadata; defaults to
+\code{:}. Definitions are independent of the preferred prefix in a console.}
 }
 \value{
 \code{repl_add_command()} returns the command's one-row metadata data frame
@@ -47,12 +50,16 @@ commands, with \code{name}, \code{alias}, \code{usage}, \code{description}, \cod
 name invisibly.
 }
 \description{
-Register an ordinary R function as a colon command. Names are case
-insensitive, may start with a colon, and otherwise contain ASCII letters,
+Register an ordinary R function as a console command. Names are case
+insensitive, may start with any \code{\link[=repl_command_prefixes]{repl_command_prefixes()}} character, and otherwise contain ASCII letters,
 digits, underscores or hyphens, beginning with a letter. An optional alias
 follows the same rules; a short alias is usually easiest to type. Built-in
 commands and aliases cannot be replaced. Replacing a custom definition
 requires \code{replace = TRUE}.
+Previously saved definitions that conflict with a newly added built-in
+command remain listed and removable. Conflicting custom names are disabled;
+a conflicting alias is disabled while its canonical command remains usable.
+Reading the registry never changes these saved definitions.
 }
 \details{
 Every supplied argument is a character vector of length one. Functions with

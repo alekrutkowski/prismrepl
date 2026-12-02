@@ -1,0 +1,9 @@
+R version 4.5.0 (2025-04-11)
+prismrepl 0.6.8
+cli 3.6.4
+processx 3.8.6
+rlang 1.1.5
+stringi 1.8.4
+utf8 1.2.4
+testthat 3.2.3
+withr 3.0.2

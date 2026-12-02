@@ -9,24 +9,29 @@ terminal input, buffered output, mouse events and Windows clipboard text.
 No external interpreter or service is required. Optional AI explanation links
 use your chosen provider's web interface.
 
-Version 0.6.5 supports R 4.5.0 and newer. This candidate is prepared for
+Version 0.6.8 supports R 4.5.0 and newer. This candidate is prepared for
 GitHub and CRAN review. [VALIDATION.md](VALIDATION.md)
 records the checks actually run and distinguishes local results from configured
 CI jobs.
+
+For a one-command launch from Bash or PowerShell, set up
+[`prismr`](#launch-prism-directly-from-a-terminal).
 
 ## Capabilities at a glance
 
 - `:help`, or `:h`, is a searchable command palette. Search names, aliases,
   descriptions and groups. Choosing a command puts it in the input field;
-  **you review it, supply arguments, and press Enter to execute it**.
+  **you review it, supply arguments, and press <kbd>Enter</kbd> to execute it**.
 - Every command has an unambiguous one-letter or two-letter alias. Submitted
-  colon commands and ordinary R expressions share the same searchable history.
+  console commands and ordinary R expressions share the same searchable history.
+- Choose a persistent command prefix with `:prefix /`. The supported prefixes
+  are `:`, `/`, `;`, `,`, `@` and `$`; menus and hints follow your saved choice.
 - R syntax highlighting includes rainbow delimiters, a distinct highlight for
   the matching pair at the cursor, and automatic insertion of closing brackets
   and quotes. All three options start on and can be changed independently.
-- F1 opens local documentation for the function at the cursor, including
+- <kbd>F1</kbd> opens local documentation for the function at the cursor, including
   namespace-qualified names. Closing help restores the draft and cursor.
-  F2 shows the effective shortcut cheatsheet.
+  <kbd>F2</kbd> shows the effective shortcut cheatsheet.
 - The object explorer stops at atomic vectors, including data-frame columns. Column headings and rows
   share the same cell positions, including wide Unicode names.
 - Messages, warnings and errors keep all their lines in one labeled card.
@@ -38,14 +43,14 @@ CI jobs.
   visible space even when another list is long, with a distinct command hint bar.
 - Documentation has bold headings, italics, styled links and highlighted R code.
   Search highlights every occurrence and can jump between individual matches.
-- Drag to copy visible text anywhere in full-screen views. Ctrl+drag selects a
+- Drag to copy visible text anywhere in full-screen views. <kbd>Ctrl</kbd>+drag selects a
   rectangle. Right-click pastes into the active editor, palette or search field.
 - Colored keyboard hints use the same spacing and appearance across editors,
   the palette, documentation, object browsing and file browsing.
 - Initial theme selection follows the desktop's light or dark preference when
   it can be detected. Theme choices, editing options, AI provider and keyboard
   remappings are remembered. Option menus mark and focus the current choice;
-  Enter applies it. Theme changes repaint the complete interface.
+  <kbd>Enter</kbd> applies it. Theme changes repaint the complete interface.
 - Error explanations can use Mistral, ChatGPT, Claude and other web providers,
   or a custom URL template. Prompt generation is local and explicitly optional.
 
@@ -81,7 +86,7 @@ source archive:
 
 ```r
 install.packages(c("cli", "processx", "rlang", "stringi", "utf8"))
-install.packages("prismrepl_0.6.5.tar.gz", repos = NULL, type = "source")
+install.packages("prismrepl_0.6.8.tar.gz", repos = NULL, type = "source")
 prismrepl::repl()
 ```
 
@@ -109,7 +114,11 @@ automatically launches Prism. This leaves your regular R startup
 configuration unchanged, so you can still start a standard R session
 whenever you want.
 
-The following instructions assume that `prismrepl` is already installed.
+The following instructions assume that `prismrepl` is installed in the R
+installation you will launch. Choose the [Bash instructions](#linux-including-wsl2)
+for Linux and WSL2, or the [PowerShell instructions](#windows-powershell) for
+Windows. When using WSL2, run the Bash setup inside your Linux distribution
+and install the package in that distribution's R library.
 
 #### Linux (including WSL2)
 
@@ -140,8 +149,8 @@ Add the following line at the end of the file:
 alias prismr='R_PROFILE_USER="$HOME/start_prismrepl.R" R'
 ```
 
-Save the file and close the editor (in Nano, press Ctrl+O, Enter,
-and then Ctrl+X).
+Save the file and close the editor (in Nano, press <kbd>Ctrl+O</kbd>, <kbd>Enter</kbd>,
+and then <kbd>Ctrl+X</kbd>).
 
 **Step 3.** Reload your Bash configuration:
 
@@ -195,7 +204,7 @@ function prismr {
 }
 ```
 
-Adjust the path to `Rterm.exe` to match your R installation.
+The R version in this path is an example; adjust it to match your installation.
 For native ARM64 installations of R, the path does not contain
 the `x64` directory.
 
@@ -247,21 +256,28 @@ startup.
 
 On Linux, Bash sets this variable temporarily when launching R.
 On Windows, `Rterm.exe` also accepts environment variable
-assignments as command-line arguments.
+assignments as command-line arguments, as described in the
+[R for Windows FAQ](https://cran.r-project.org/bin/windows/base/rw-FAQ.html#How-do-I-set-environment-variables_003f).
 
 In both cases, the custom startup script is used only when
 launching R through the `prismr` command. There is no need to
 modify your `.Rprofile` or `.Renviron` files, or to set a permanent
 environment variable.
 
-Keep in mind that the custom startup script replaces your usual
-user or project `.Rprofile` for that session. It also runs before
-R attaches its default packages and restores any saved workspace.
-For details, see the
-[R startup documentation](https://search.r-project.org/R/refmans/base/html/Startup.html).
+**Startup behavior.** The custom script replaces your usual user or project
+`.Rprofile` for that session. Prism starts before R restores a saved workspace
+and completes its usual attachment of default packages. For example, use
+`stats::rnorm(10)` if `rnorm()` is not yet available by its short name.
 
 To leave Prism and return to the ordinary R prompt, type `:quit`
-or `:q`. You can then continue using R normally.
+or `:q`. R then finishes the remaining startup steps. Use `prismr --no-restore`
+if you do not want a saved `.RData` workspace loaded at that point.
+
+R's [startup documentation](https://search.r-project.org/R/refmans/base/html/Startup.html)
+cautions that interaction during startup can crash some hosts. If this launcher
+does not work with your terminal host or you need your usual project profile,
+saved workspace and default packages ready before Prism opens, start R normally
+and then call `prismrepl::repl()`.
 
 Do not use `--vanilla` or `--no-init-file` with the `prismr`
 command, as these options disable the custom startup script.
@@ -280,10 +296,10 @@ x <- datasets::iris
 ```
 
 The first line is R code. A line beginning with `:` is a Prism command.
-In `:objects`, choose `x` and press Enter to inspect it, then press Escape to
+In `:objects`, choose `x` and press <kbd>Enter</kbd> to inspect it, then press <kbd>Escape</kbd> to
 close the explorer. In documentation, `/` opens search. In the command palette,
 type words such as `install package`, choose a result, then finish the staged
-command at the prompt. No selected command runs until that final Enter.
+command at the prompt. No selected command runs until that final <kbd>Enter</kbd>.
 
 ## The screen and session pane
 
@@ -309,11 +325,11 @@ Each module ends with a compact command hint bar: `:objects inspect  :rm select`
 accent color and the explanations use the footer's text style, with the same
 two-space separation as hints elsewhere. These bars remain visually separate
 from object, package and file entries. A short sidebar click stages a command;
-it still needs Enter in the main input field before execution.
+it still needs <kbd>Enter</kbd> in the main input field before execution.
 
 Use `:sidebar` to choose whether to show the pane, or apply `:sidebar off` or
-`:sidebar on` directly. `:status` opens a field selector: Space toggles a field,
-`a` selects or clears all fields, and Enter applies the selection, including
+`:sidebar on` directly. `:status` opens a field selector: <kbd>Space</kbd> toggles a field,
+`a` selects or clears all fields, and <kbd>Enter</kbd> applies the selection, including
 an empty selection. You can also enter `:status process_memory directory git objects packages memory`
 or `:status none` directly. These display choices last for the current session.
 
@@ -343,53 +359,53 @@ every keystroke.
 ## Editing R expressions
 
 Type R code normally. Strings, comments, raw strings, numbers, keywords,
-operators and function calls have distinct syntax colors. Enter submits a
-complete expression. If it is syntactically incomplete, Enter continues on a
-new line. **Ctrl+J** always inserts a newline without submitting.
+operators and function calls have distinct syntax colors. <kbd>Enter</kbd> submits a
+complete expression. If it is syntactically incomplete, <kbd>Enter</kbd> continues on a
+new line. <kbd>Ctrl+J</kbd> always inserts a newline without submitting.
 
-Multiline expressions remain one editable history entry. Up and Down move
+Multiline expressions remain one editable history entry. <kbd>Up</kbd> and <kbd>Down</kbd> move
 through visually wrapped rows; at the edge of the buffer they recall history.
-Left/Right and Backspace move or delete whole graphemes, including combining
+<kbd>Left</kbd>/<kbd>Right</kbd> and <kbd>Backspace</kbd> move or delete whole graphemes, including combining
 marks. Wide characters count by terminal cells when placing the cursor.
 Click in the input field to place the cursor precisely. Bracketed paste inserts
-text without executing it; review pasted code before pressing Enter.
+text without executing it; review pasted code before pressing <kbd>Enter</kbd>.
 
-| Default shortcut       | Action                                                    |
-| ---------------------- | --------------------------------------------------------- |
-| Enter                  | Submit a complete expression or colon command             |
-| Ctrl+J                 | Insert a newline                                          |
-| Shift+Enter            | Additional newline shortcut when reported by the terminal |
-| Tab / Shift+Tab        | Complete names / cycle candidates in the other direction  |
-| Ctrl+R                 | Search whole history entries; repeat to cycle matches     |
-| Ctrl+P / Ctrl+N        | Recall previous / next history entry                      |
-| Ctrl+Left / Ctrl+Right | Move by word                                              |
-| Home / End             | Move to the start / end of the logical line               |
-| Ctrl+A / Ctrl+E        | Move to the beginning / end of the expression             |
-| Ctrl+K / Ctrl+U        | Cut to line end / line start                              |
-| Ctrl+W / Ctrl+Y        | Cut previous word / reinsert the last cut                 |
-| Ctrl+C                 | Cancel pending input; during evaluation, interrupt R      |
-| Ctrl+D                 | Exit on empty input; otherwise delete forward             |
-| Ctrl+Shift+M or Alt+M  | Insert the selected pipe operator                         |
-| PageUp / PageDown      | Scroll the transcript                                     |
-| Ctrl+L                 | Request a full redraw                                     |
-| F1                     | Open documentation for the function at the cursor         |
-| F2                     | Open the effective shortcut cheatsheet                    |
+| Default shortcut                             | Action                                                    |
+| -------------------------------------------- | --------------------------------------------------------- |
+| <kbd>Enter</kbd>                             | Submit a complete expression or console command           |
+| <kbd>Ctrl+J</kbd>                            | Insert a newline                                          |
+| <kbd>Shift+Enter</kbd>                       | Additional newline shortcut when reported by the terminal |
+| <kbd>Tab</kbd> / <kbd>Shift+Tab</kbd>        | Complete names / cycle candidates in the other direction  |
+| <kbd>Ctrl+R</kbd>                            | Search whole history entries; repeat to cycle matches     |
+| <kbd>Ctrl+P</kbd> / <kbd>Ctrl+N</kbd>        | Recall previous / next history entry                      |
+| <kbd>Ctrl+Left</kbd> / <kbd>Ctrl+Right</kbd> | Move by word                                              |
+| <kbd>Home</kbd> / <kbd>End</kbd>             | Move to the start / end of the logical line               |
+| <kbd>Ctrl+A</kbd> / <kbd>Ctrl+E</kbd>        | Move to the beginning / end of the expression             |
+| <kbd>Ctrl+K</kbd> / <kbd>Ctrl+U</kbd>        | Cut to line end / line start                              |
+| <kbd>Ctrl+W</kbd> / <kbd>Ctrl+Y</kbd>        | Cut previous word / reinsert the last cut                 |
+| <kbd>Ctrl+C</kbd>                            | Cancel pending input; during evaluation, interrupt R      |
+| <kbd>Ctrl+D</kbd>                            | Exit on empty input; otherwise delete forward             |
+| <kbd>Ctrl+Shift+M</kbd> or <kbd>Alt+M</kbd>  | Insert the selected pipe operator                         |
+| <kbd>PageUp</kbd> / <kbd>PageDown</kbd>      | Scroll the transcript                                     |
+| <kbd>Ctrl+L</kbd>                            | Request a full redraw                                     |
+| <kbd>F1</kbd>                                | Open documentation for the function at the cursor         |
+| <kbd>F2</kbd>                                | Open the effective shortcut cheatsheet                    |
 
-Press **F2** in the main console to open the full shortcuts view immediately.
+Press <kbd>F2</kbd> in the main console to open the full shortcuts view immediately.
 It lists the effective bindings, including your saved remappings. Scroll with
 the arrow and paging keys, or press `/` to search shortcut names and descriptions.
-Escape or `q` closes the view and restores your unfinished expression and
+<kbd>Escape</kbd> or `q` closes the view and restores your unfinished expression and
 cursor position. Opening the cheatsheet does not submit the expression.
 
-`:keys` shows the current bindings; choosing an action with Enter stages its
+`:keys` shows the current bindings; choosing an action with <kbd>Enter</kbd> stages its
 `:bind ACTION ` command for editing. The `max_paste` and `max_lines` settings
 bound the entire editable expression, including typing, completion, recall and
 paste. A rejected insertion preserves the previous buffer and explains why.
 
 ### Function help at the cursor
 
-Move the cursor onto a function name and press **F1**. For example, type
-`stats::lm(mpg ~ wt, data = mtcars)`, move onto `lm`, and press F1 to read its
+Move the cursor onto a function name and press <kbd>F1</kbd>. For example, type
+`stats::lm(mpg ~ wt, data = mtcars)`, move onto `lm`, and press <kbd>F1</kbd> to read its
 installed R documentation. Plain names, namespace-qualified names, backtick
 names and documented operators are supported, even in incomplete or multiline
 input. The right edge of a name also counts as being on that name. Text inside
@@ -397,7 +413,7 @@ comments and strings is ignored. Resolving a topic never runs the draft or
 forces a workspace binding.
 
 The rich documentation viewer keeps its search, highlighted matches and
-scrolling controls. Press Escape or `q` to close it and resume exactly where
+scrolling controls. Press <kbd>Escape</kbd> or `q` to close it and resume exactly where
 you were typing. The same shortcut works inside `:edit`. When no local topic is
 available, a small editor hint explains the result and the draft remains intact.
 Basic mode uses the host editor, so `:doc NAME` remains available there.
@@ -433,10 +449,10 @@ come from the current theme and disappear when color output is disabled.
 
 When you type `(` in ordinary R code, Prism inserts `)` and leaves the cursor
 between them. Brackets, braces and quotes work the same way. Typing an
-automatically inserted closer steps over it, and Backspace between an empty
+automatically inserted closer steps over it, and <kbd>Backspace</kbd> between an empty
 generated pair removes both characters. Pairing respects escapes, comments and
 literal string contents. It avoids inserting a pair in the middle of a name
-or directly before an existing word. Colon commands and their paths remain
+or directly before an existing word. Console commands and their paths remain
 literal, as do pasted text, completion candidates and recalled history.
 
 ```text
@@ -449,21 +465,21 @@ literal, as do pasted text, completion candidates and recalled history.
 ```
 
 Use `:match`, `:rainbow` or `:autopair` without arguments to choose `on`, `off` or
-`toggle`. The current setting is marked and focused; Enter applies and saves
-the choice for future sessions. Escape or `q` cancels without changing it.
+`toggle`. The current setting is marked and focused; <kbd>Enter</kbd> applies and saves
+the choice for future sessions. <kbd>Escape</kbd> or `q` cancels without changing it.
 Changes repaint the editor immediately; rainbow changes also recolor visible
 R source in the transcript. These features apply to the
 native inline and full-screen editors, including `:edit`; basic mode uses the
 host R console's editor.
 
-**Enter still submits syntactically complete visible code**, even when the
-cursor is between a generated pair. Use Ctrl+J to add a newline while building
-a multiline call or function. In the separate function editor, Enter always
-inserts a newline and Ctrl+S validates and saves.
+**<kbd>Enter</kbd> still submits syntactically complete visible code**, even when the
+cursor is between a generated pair. Use <kbd>Ctrl+J</kbd> to add a newline while building
+a multiline call or function. In the separate function editor, <kbd>Enter</kbd> always
+inserts a newline and <kbd>Ctrl+S</kbd> validates and saves.
 
 ### Completion
 
-Tab completes visible R names, function arguments, safe `$` members and file
+<kbd>Tab</kbd> completes visible R names, function arguments, safe `$` members and file
 paths inside quoted R strings. Namespace completion uses already-loaded
 namespaces and does not load packages just to inspect them. Promises and active
 bindings are not evaluated for completion.
@@ -472,9 +488,9 @@ Colon commands have their own completion: command names and aliases, installed
 package names for `:attach` and `:docs`, CRAN names for `:install`, theme names,
 AI provider names for `:ai`, settings values such as `on`, `off` and `toggle`,
 and unquoted paths for `:source`, `:cd` and `:files`.
-Tab inserts a shared prefix or a candidate; further Tab presses cycle candidates.
+<kbd>Tab</kbd> inserts a shared prefix or a candidate; further <kbd>Tab</kbd> presses cycle candidates.
 
-### History, including colon commands
+### History, including console commands
 
 Every nonempty submitted expression and colon command enters history, including
 commands that report an error. Choosing a palette item alone does not enter it
@@ -482,7 +498,7 @@ in history; it becomes an entry when you submit it. Repeating an identical entry
 moves it to the newest position, within the configured history limit.
 
 `:history` opens the numbered list; `:history theme` filters it. `:recall 12`
-places entry 12 back in the editor. It does not run it. Ctrl+R searches complete
+places entry 12 back in the editor. It does not run it. <kbd>Ctrl+R</kbd> searches complete
 entries, including multiline R expressions and commands such as `:source`.
 
 History is kept in memory by default. Opt into a file if you want it across R
@@ -506,91 +522,161 @@ names, aliases, groups and descriptions. With multiple words, all words must
 match somewhere in that combined text. For example, `workspace function`
 finds function editing without requiring you to remember `:edit`.
 
-Use arrows or PageUp/PageDown to choose a result. Press Enter or click it to
+Use arrows or <kbd>PageUp</kbd>/<kbd>PageDown</kbd> to choose a result. Press <kbd>Enter</kbd> or click it to
 close the palette and put its command in the main input field. Commands needing
 arguments include a trailing space, ready for typing. Supply or adjust the
-arguments and press Enter to approve execution. Escape closes the palette
-without staging anything. Ctrl+U clears the query. **Tab switches between
+arguments and press <kbd>Enter</kbd> to approve execution. <kbd>Escape</kbd> closes the palette
+without staging anything. <kbd>Ctrl+U</kbd> clears the query. **<kbd>Tab</kbd> switches between
 logical groups and alphabetical order**, while retaining the selected command
 when possible. You can start with a filter, for example `:h package`.
 
-The table below is the complete reference for all 40 built-in commands. Aliases mean
-exactly the same thing as their full command names; collisions use two letters.
+The table below is the complete reference for all 41 built-in commands. It uses
+the default `:` prefix; substitute any supported prefix, such as `/help`. Aliases
+mean exactly the same thing as their full command names; collisions use two letters.
 
-| Command                       | Alias | Group              | Purpose                                                                                                          |
-| ----------------------------- | ----- | ------------------ | ---------------------------------------------------------------------------------------------------------------- |
-| `:help [TEXT]`                | `:h`  | Discover           | Search commands and descriptions; choose one to place it in the input for approval.                              |
-| `:keys`                       | `:k`  | Discover           | Browse shortcuts; Enter places the selected :bind command in the input.                                          |
-| `:commands [TEXT]`            | `:co` | Discover           | Browse your saved custom R-function commands; choose one to place it in the input.                               |
-| `:doc TOPIC [PACKAGE]`        | `:d`  | Discover           | Read styled function documentation; also ?mean or ?stats::lm.                                                    |
-| `:docs PACKAGE`               | `:ds` | Discover           | Browse an installed package's documentation index.                                                               |
-| `:objects [TEXT]`             | `:o`  | Workspace          | Explore workspace bindings, optionally filtering their names.                                                    |
-| `:view NAME`                  | `:v`  | Workspace          | Inspect an object's structure, values, attributes and slots.                                                     |
-| `:edit NAME`                  | `:ed` | Workspace          | Edit a function in a small editor; validate and save explicitly with Ctrl+S.                                     |
-| `:rm [NAME ...]`              | `:r`  | Workspace          | Remove named objects, or select a batch interactively.                                                           |
-| `:packages`                   | `:p`  | Packages           | List attached packages and loaded namespaces.                                                                    |
-| `:attach PACKAGE ...`         | `:a`  | Packages           | Attach installed packages in order with library(); stop at the first error. Tab completes each package name.     |
-| `:detach [PACKAGE ...]`       | `:de` | Packages           | Detach named packages, or select a batch; retain namespaces.                                                     |
-| `:install PACKAGE ...`        | `:i`  | Packages           | Install packages from the configured repositories; Tab uses a cached CRAN index. --refresh refreshes that index. |
-| `:installgh USER/REPO`        | `:ig` | Packages           | Install a GitHub package with remotes::install_github(); no quotes needed.                                       |
-| `:files [PATH]`               | `:f`  | Files              | Browse directories and preview text files; stage a source command for an R script.                               |
-| `:source PATH`                | `:so` | Files              | Run an R script in this workspace. Unquoted path spaces and single backslashes are preserved.                    |
-| `:cd [PATH]`                  | `:c`  | Files              | Change working directory; with no path, show the current directory like :pwd.                                    |
-| `:pwd`                        | `:pw` | Files              | Show the current working directory.                                                                              |
-| `:git`                        | `:g`  | Files              | Show tracked-file Git status for the current directory.                                                          |
-| `:shell COMMAND`              | `:sh` | Files              | Run a system shell command without R-string quoting; preserve shell quotes, pipes and redirects.                 |
-| `:history [TEXT]`             | `:hi` | History and errors | Browse submitted R expressions and colon commands; optionally filter literal text.                               |
-| `:recall NUMBER`              | `:re` | History and errors | Place a numbered history entry in the input for editing and approval.                                            |
-| `:trace`                      | `:tr` | History and errors | Show the most recent error's captured call trace.                                                                |
-| `:explain [copy] [minimal]`   | `:e`  | History and errors | Show an AI explanation link, or copy its prompt; minimal omits source and call trace.                            |
-| `:theme [NAME\|auto]`         | `:t`  | Appearance         | Choose a theme or desktop appearance; Enter applies, saves, and repaints.                                        |
-| `:ui [fullscreen\|inline]`    | `:ui` | Appearance         | Choose the full-screen interface or inline editing; Enter applies for this session.                              |
-| `:sidebar [on\|off]`          | `:si` | Appearance         | Choose whether the WORKSPACE, PACKAGES and FILES pane is shown in this session.                                  |
-| `:status [FIELD ...]`         | `:s`  | Appearance         | Select status fields with Space, then Enter; explicit fields or none are also accepted.                          |
-| `:clear`                      | `:cl` | Appearance         | Clear the retained transcript or terminal display.                                                               |
-| `:pipe [\|> \| %>%]`          | `:pi` | Preferences        | Choose with Enter and remember the operator inserted by the pipe shortcut.                                       |
-| `:bind [ACTION [KEY ...]]`    | `:b`  | Preferences        | Choose an action to stage its remapping command; explicit keys save it, and reset restores defaults.             |
-| `:unbind [ACTION]`            | `:u`  | Preferences        | Choose an action with Enter to disable its shortcuts and save the preference.                                    |
-| `:mouse [on\|off]`            | `:m`  | Preferences        | Choose and remember mouse clicks, dragging, copying, pasting and scrolling.                                      |
-| `:match [on\|off\|toggle]`    | `:ma` | Preferences        | Highlight the matching bracket or quote pair at the cursor; save the choice.                                     |
-| `:rainbow [on\|off\|toggle]`  | `:ra` | Preferences        | Choose and remember matching-parenthesis, bracket, brace and quote colors.                                       |
-| `:autopair [on\|off\|toggle]` | `:au` | Preferences        | Choose and remember automatic matching delimiters and generated-closer skipping.                                 |
-| `:ai [PROVIDER\|custom URL]`  | `:ai` | Preferences        | Choose and save the error-explanation provider with Enter; Custom can stage a URL for editing.                   |
-| `:settings [reset]`           | `:se` | Preferences        | Choose a preference to edit; URL setup and reset commands are placed in the input for approval.                  |
-| `:doctor`                     | `:dr` | Session            | Show terminal, color, clipboard and platform diagnostics.                                                        |
-| `:quit`                       | `:q`  | Session            | Return to the ordinary R prompt without quitting R.                                                              |
+| Command                       | Alias | Group              | Purpose                                                                                                                     |
+| ----------------------------- | ----- | ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
+| `:help [TEXT]`                | `:h`  | Discover           | Search commands and descriptions; choose one to place it in the input for approval.                                         |
+| `:keys`                       | `:k`  | Discover           | Browse shortcuts; <kbd>Enter</kbd> places the selected :bind command in the input.                                          |
+| `:commands [TEXT]`            | `:co` | Discover           | Browse your saved custom R-function commands; choose one to place it in the input.                                          |
+| `:doc TOPIC [PACKAGE]`        | `:d`  | Discover           | Read styled function documentation; also ?mean or ?stats::lm.                                                               |
+| `:docs PACKAGE`               | `:ds` | Discover           | Browse an installed package's documentation index.                                                                          |
+| `:objects [TEXT]`             | `:o`  | Workspace          | Explore workspace bindings, optionally filtering their names.                                                               |
+| `:view NAME`                  | `:v`  | Workspace          | Inspect an object's structure, values, attributes and slots.                                                                |
+| `:edit NAME`                  | `:ed` | Workspace          | Edit a function in a small editor; validate and save explicitly with <kbd>Ctrl+S</kbd>.                                     |
+| `:rm [NAME ...]`              | `:r`  | Workspace          | Remove named objects, or select a batch interactively.                                                                      |
+| `:packages`                   | `:p`  | Packages           | List attached packages and loaded namespaces.                                                                               |
+| `:attach PACKAGE ...`         | `:a`  | Packages           | Attach installed packages in order with library(); stop at the first error. <kbd>Tab</kbd> completes each package name.     |
+| `:detach [PACKAGE ...]`       | `:de` | Packages           | Detach named packages, or select a batch; retain namespaces.                                                                |
+| `:install PACKAGE ...`        | `:i`  | Packages           | Install packages from the configured repositories; <kbd>Tab</kbd> uses a cached CRAN index. --refresh refreshes that index. |
+| `:installgh USER/REPO`        | `:ig` | Packages           | Install a GitHub package with remotes::install_github(); no quotes needed.                                                  |
+| `:files [PATH]`               | `:f`  | Files              | Browse directories and preview text files; stage a source command for an R script.                                          |
+| `:source PATH`                | `:so` | Files              | Run an R script in this workspace. Unquoted path spaces and single backslashes are preserved.                               |
+| `:cd [PATH]`                  | `:c`  | Files              | Change working directory; with no path, show the current directory like :pwd.                                               |
+| `:pwd`                        | `:pw` | Files              | Show the current working directory.                                                                                         |
+| `:git`                        | `:g`  | Files              | Show tracked-file Git status for the current directory.                                                                     |
+| `:shell COMMAND`              | `:sh` | Files              | Run a system shell command without R-string quoting; preserve shell quotes, pipes and redirects.                            |
+| `:history [TEXT]`             | `:hi` | History and errors | Browse submitted R expressions and console commands; optionally filter literal text.                                        |
+| `:recall NUMBER`              | `:re` | History and errors | Place a numbered history entry in the input for editing and approval.                                                       |
+| `:trace`                      | `:tr` | History and errors | Show the most recent error's captured call trace.                                                                           |
+| `:explain [copy] [minimal]`   | `:e`  | History and errors | Show an AI explanation link, or copy its prompt; minimal omits source and call trace.                                       |
+| `:theme [NAME\|auto]`         | `:t`  | Appearance         | Choose a theme or desktop appearance; <kbd>Enter</kbd> applies, saves, and repaints.                                        |
+| `:ui [fullscreen\|inline]`    | `:ui` | Appearance         | Choose the full-screen interface or inline editing; <kbd>Enter</kbd> applies for this session.                              |
+| `:sidebar [on\|off]`          | `:si` | Appearance         | Choose whether the WORKSPACE, PACKAGES and FILES pane is shown in this session.                                             |
+| `:status [FIELD ...]`         | `:s`  | Appearance         | Select status fields with <kbd>Space</kbd>, then <kbd>Enter</kbd>; explicit fields or none are also accepted.               |
+| `:clear`                      | `:cl` | Appearance         | Clear the retained transcript or terminal display.                                                                          |
+| `:prefix [CHARACTER]`         | `:pr` | Preferences        | Choose and save the preferred command prefix used by menus, hints and staged commands.                                      |
+| `:pipe [\|> \| %>%]`          | `:pi` | Preferences        | Choose with <kbd>Enter</kbd> and remember the operator inserted by the pipe shortcut.                                       |
+| `:bind [ACTION [KEY ...]]`    | `:b`  | Preferences        | Choose an action to stage its remapping command; explicit keys save it, and reset restores defaults.                        |
+| `:unbind [ACTION]`            | `:u`  | Preferences        | Choose an action with <kbd>Enter</kbd> to disable its shortcuts and save the preference.                                    |
+| `:mouse [on\|off]`            | `:m`  | Preferences        | Choose and remember mouse clicks, dragging, copying, pasting and scrolling.                                                 |
+| `:match [on\|off\|toggle]`    | `:ma` | Preferences        | Highlight the matching bracket or quote pair at the cursor; save the choice.                                                |
+| `:rainbow [on\|off\|toggle]`  | `:ra` | Preferences        | Choose and remember matching-parenthesis, bracket, brace and quote colors.                                                  |
+| `:autopair [on\|off\|toggle]` | `:au` | Preferences        | Choose and remember automatic matching delimiters and generated-closer skipping.                                            |
+| `:ai [PROVIDER\|custom URL]`  | `:ai` | Preferences        | Choose and save the error-explanation provider with <kbd>Enter</kbd>; Custom can stage a URL for editing.                   |
+| `:settings [reset]`           | `:se` | Preferences        | Choose a preference to edit; URL setup and reset commands are placed in the input for approval.                             |
+| `:doctor`                     | `:dr` | Session            | Show terminal, color, clipboard and platform diagnostics.                                                                   |
+| `:quit`                       | `:q`  | Session            | Return to the ordinary R prompt without quitting R.                                                                         |
 
 Use `prismrepl::repl_commands(details = TRUE)` for the same registry from R.
 For commands taking several names, separate names with spaces; quote names
 that contain spaces. File commands treat the entire remainder as one path.
 
+### Choose a command prefix
+
+The default command prefix is `:`. To make slash your preferred prefix, submit:
+
+```text
+:prefix /
+```
+
+The choice is saved with your other preferences. Menus, sidebar hints, footer
+hints and commands placed in the input now use slash. For example:
+
+```text
+/help
+/objects
+/theme white
+/commands
+```
+
+Use `:prefix` or `/prefix` without an argument to open the prefix menu. Move
+with <kbd>Up</kbd>/<kbd>Down</kbd>, then press <kbd>Enter</kbd> to apply and save
+the focused choice. <kbd>Escape</kbd> cancels. `:pr` is the short alias.
+You can also supply a readable name instead of the character:
+
+| Character | Name        | Example for choosing it |
+| --------- | ----------- | ----------------------- |
+| `:`       | `colon`     | `/prefix colon`         |
+| `/`       | `slash`     | `:prefix slash`         |
+| `;`       | `semicolon` | `/prefix semicolon`     |
+| `,`       | `comma`     | `/prefix comma`         |
+| `@`       | `at`        | `/prefix at`            |
+| `$`       | `dollar`    | `/prefix dollar`        |
+
+All six prefixes remain accepted in every session, so existing history entries
+keep working when you change your preference. For example, `:help`, `/help`
+and `;help` open the same palette. The saved choice controls the form used in
+Prism's interface. Completion keeps the prefix you actually typed: <kbd>Tab</kbd>
+after `/he` completes `/help` even if your preferred prefix is colon.
+
+These characters cannot begin a standalone R expression. Other starts are
+rejected as settings, including letters, digits, `.`, quotes, `#`, `+`, `-`,
+`!`, `~`, `?`, and the backslash used by R's anonymous-function shorthand.
+R's [operator syntax](https://stat.ethz.ch/R-manual/R-devel/library/base/html/Syntax.html)
+and [expression grammar](https://cran.r-project.org/doc/manuals/r-release/R-lang.html#Infix-and-prefix-operators)
+describe the distinction between unary and binary operators.
+
+A command is recognized only at the first non-whitespace character of the
+whole input. Ordinary R code keeps its meaning, including `x / 2`, `x$column`,
+`object@slot`, `+x`, `!x`, `~x`, `?mean`, comments, quoted strings and multiline
+expressions. In viewers and menus, <kbd>/</kbd> still starts the local search
+or filter; command prefixes apply to the main console input.
+
+Custom commands and aliases automatically work with every supported prefix.
+A command registered as `greet` can be called as `/greet Ada Lovelace`, with
+the same argument rules, history and condition display. Its saved definition
+does not need to be registered again.
+
+You can inspect the choices or save a default directly from R:
+
+```r
+prismrepl::repl_command_prefixes()
+prismrepl::repl_settings(command_prefix = "/")
+```
+
+An explicit `repl_config(command_prefix = "/")` overrides the saved preference
+for that session. `persist = FALSE` keeps console changes temporary, and
+`settings_file = NULL` disables preference-file access. Use `/prefix colon`
+to return to the default appearance; `:settings reset` also restores colon.
+
 ### Selecting command options
 
 Run an option command without its value, such as `:ai` or `:pipe`, to open
 its menu. Single-setting menus mark the current choice with `(current)` and
-focus it initially. Up/Down or a mouse click moves the focus; **Enter accepts
+focus it initially. <kbd>Up</kbd>/<kbd>Down</kbd> or a mouse click moves the focus; **<kbd>Enter</kbd> accepts
 the focused entry**. Moving or clicking alone leaves the setting unchanged.
 The footer shows effective navigation keys when you have remapped them.
 
 Press `/` to search names and descriptions. While the search field is active,
-Enter finishes the search; press Enter again to accept the focused entry.
-Escape first cancels an active search. Outside search, Escape or `q` closes
+<kbd>Enter</kbd> finishes the search; press <kbd>Enter</kbd> again to accept the focused entry.
+<kbd>Escape</kbd> first cancels an active search. Outside search, <kbd>Escape</kbd> or `q` closes
 the menu without applying a choice.
 
-| Menu command                      | What accepting an entry does                                                                             | Persistence                        |
-| --------------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------------------- |
-| `:theme`                          | Applies the theme and repaints; the last entry, `auto`, reads desktop appearance again.                  | Saved when persistence is enabled  |
-| `:ai`                             | Applies a provider; Custom uses its saved URL or stages `:ai custom ` for a new template.                | Saved after a complete choice      |
-| `:pipe`, `:mouse`                 | Applies the pipe operator or mouse on/off setting.                                                       | Saved when persistence is enabled  |
-| `:match`, `:rainbow`, `:autopair` | Applies on, off or toggle to the selected editing preference.                                            | Saved when persistence is enabled  |
-| `:ui`, `:sidebar`                 | Applies the console layout or shows/hides the session pane.                                              | Current session only               |
-| `:status`                         | Space toggles one field, `a` selects/clears all, and Enter applies the batch; selecting none is allowed. | Current session only               |
-| `:bind`, `:bind ACTION`, `:keys`  | Stages `:bind ACTION ` so you can type a key and submit it; the reset entry stages `:bind reset`.        | Saved after submitting the command |
-| `:unbind`                         | Disables the selected action's shortcuts immediately.                                                    | Saved when persistence is enabled  |
-| `:settings`                       | Opens a setting's menu, stages custom-URL/reset commands, or displays saving/file information.           | Follows the selected setting       |
+| Menu command                      | What accepting an entry does                                                                                                   | Persistence                        |
+| --------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ | ---------------------------------- |
+| `:theme`                          | Applies the theme and repaints; the last entry, `auto`, reads desktop appearance again.                                        | Saved when persistence is enabled  |
+| `:ai`                             | Applies a provider; Custom uses its saved URL or stages `:ai custom ` for a new template.                                      | Saved after a complete choice      |
+| `:prefix`, `:pipe`, `:mouse`      | Applies the preferred command prefix, pipe operator or mouse on/off setting.                                                   | Saved when persistence is enabled  |
+| `:match`, `:rainbow`, `:autopair` | Applies on, off or toggle to the selected editing preference.                                                                  | Saved when persistence is enabled  |
+| `:ui`, `:sidebar`                 | Applies the console layout or shows/hides the session pane.                                                                    | Current session only               |
+| `:status`                         | <kbd>Space</kbd> toggles one field, `a` selects/clears all, and <kbd>Enter</kbd> applies the batch; selecting none is allowed. | Current session only               |
+| `:bind`, `:bind ACTION`, `:keys`  | Stages `:bind ACTION ` so you can type a key and submit it; the reset entry stages `:bind reset`.                              | Saved after submitting the command |
+| `:unbind`                         | Disables the selected action's shortcuts immediately.                                                                          | Saved when persistence is enabled  |
+| `:settings`                       | Opens a setting's menu, stages custom-URL/reset commands, or displays saving/file information.                                 | Follows the selected setting       |
 
 For a binding, type the shortcut after the staged command, for example
-`:bind newline F4`, then press Enter to apply it. The `:bind ACTION` form
+`:bind newline F4`, then press <kbd>Enter</kbd> to apply it. The `:bind ACTION` form
 opens just that action's entry. In `:settings`, Custom AI URL stages the saved
 template for editing, or an empty `:ai custom ` prefix; Reset preferences
 stages `:settings reset` for explicit submission. Save changes and Preferences
@@ -616,7 +702,7 @@ calls print the options without waiting for input or changing settings.
 ```
 
 Both `:attach` and `:detach` accept several package names separated by spaces.
-Their short aliases are `:a` and `:de`. Tab completes the current package name
+Their short aliases are `:a` and `:de`. <kbd>Tab</kbd> completes the current package name
 at every position in the list.
 
 `:attach xxx yyy` calls `library(..., character.only = TRUE)` for each unique
@@ -628,9 +714,9 @@ uses installed names without reading the full installed-package metadata table.
 with your configured repositories. An unset CRAN mirror uses
 `https://cloud.r-project.org`, avoiding an unexpected mirror menu.
 
-On the first Tab after `:install`, Prism starts a background R process to obtain
+On the first <kbd>Tab</kbd> after `:install`, Prism starts a background R process to obtain
 the CRAN package names using R's `available.packages()`. The editor remains
-responsive and explains that the index is being prepared. Press Tab again
+responsive and explains that the index is being prepared. Press <kbd>Tab</kbd> again
 shortly. The plain-text name cache is reused across sessions and refreshed after
 24 hours; cached names remain usable while it refreshes. `:install --refresh`
 retries or explicitly refreshes the index. No download happens merely from
@@ -655,11 +741,11 @@ the detailed installation output remains in terminal scrollback.
 removes the named packages from the search path while retaining their
 namespaces. Packages already detached are reported without failing the batch.
 Use `:detach` without names for a batch selector. Core packages are protected.
-Space selects rows, `a` selects all/none, Enter accepts, and a confirmation is
+<kbd>Space</kbd> selects rows, `a` selects all/none, <kbd>Enter</kbd> accepts, and a confirmation is
 requested unless you explicitly disabled confirmations. `:rm` uses the same
 pattern for deleting workspace bindings.
 
-### Your own persistent colon-commands
+### Your own persistent commands
 
 You can turn an R function into a named console command with
 `repl_add_command()`. The definition is saved by default and is available in
@@ -734,10 +820,10 @@ to take effect. Normal R argument matching handles required and excess
 arguments. Arguments are positional; formal parameters after `...` should
 have defaults if they are needed by the function.
 
-Custom names and optional aliases appear in Tab completion and the searchable
+Custom names and optional aliases appear in <kbd>Tab</kbd> completion and the searchable
 `:help` palette. Descriptions are searchable too. Use `:commands` or `:co` to
 browse only your custom commands. Choosing an entry stages it in the input;
-you can supply arguments and press Enter to run it. Custom commands enter
+you can supply arguments and press <kbd>Enter</kbd> to run it. Custom commands enter
 history and use the same object previews, labeled messages, warning blocks,
 errors and tracebacks as ordinary R expressions.
 
@@ -758,6 +844,12 @@ Replacement is explicit. A custom name or alias cannot take over a built-in
 command, a built-in alias, or another custom command's name or alias. Names
 start with a letter and can contain letters, digits, underscores and hyphens;
 matching is case-insensitive.
+
+If a saved name or alias conflicts with a built-in introduced by an upgrade,
+the console explains which name is unavailable and keeps other commands usable.
+The saved definition remains visible in `repl_custom_commands()` and can be
+removed with `repl_remove_command()`. A conflicting alias does not disable its
+otherwise valid full command name. Reading the registry never rewrites it.
 
 #### Persistence and function environments
 
@@ -808,7 +900,7 @@ selects an in-memory registry for the current R session.
 
 Set `external = TRUE` when registering a function that needs ordinary terminal
 input or output, for example an interactive external program. Prism temporarily
-leaves its full-screen interface for that command. Press Enter or Ctrl+C at the
+leaves its full-screen interface for that command. Press <kbd>Enter</kbd> or <kbd>Ctrl+C</kbd> at the
 return prompt to restore the interface afterward.
 
 ### Directory navigation, previews and sourcing
@@ -834,11 +926,11 @@ ordinary `source()` in the global workspace when using the default `repl()`.
 Syntactically valid assignments made before a runtime error remain, as they do
 with R's own `source()`. Selecting a script in a browser never runs it by itself.
 
-`:files [PATH]` opens a small file explorer. Enter or double-click opens a folder
-or a read-only text preview. Backspace returns to the parent folder, `/` filters
-names, and Escape returns from a preview or closes the browser. `c` stages
+`:files [PATH]` opens a small file explorer. <kbd>Enter</kbd> or double-click opens a folder
+or a read-only text preview. <kbd>Backspace</kbd> returns to the parent folder, `/` filters
+names, and <kbd>Escape</kbd> returns from a preview or closes the browser. `c` stages
 `:cd` for the displayed directory. `s` stages `:source` for the selected R
-script. Return to the prompt, review that command and press Enter to run it.
+script. Return to the prompt, review that command and press <kbd>Enter</kbd> to run it.
 Large text previews and directory listings are bounded; binary files are
 identified without trying to display them as text. R script previews use
 syntax highlighting. Browsing does not modify files.
@@ -896,11 +988,11 @@ when the evaluation workspace permits that assignment.
 
 In full-screen mode, Prism temporarily restores the ordinary terminal so the
 command's output and interactive input work normally. After completion, press
-Enter to return to Prism; Ctrl+C also returns. The full output remains in
+<kbd>Enter</kbd> to return to Prism; <kbd>Ctrl+C</kbd> also returns. The full output remains in
 terminal scrollback. Inline and basic modes return directly without that pause.
 
 Shell commands share the ordinary command history and can be recalled and
-edited. The searchable palette stages `:shell ` for your approval, and Tab
+edited. The searchable palette stages `:shell ` for your approval, and <kbd>Tab</kbd>
 completes the Prism command name. Shell command names and arguments are handled
 by the shell when you execute them.
 
@@ -912,25 +1004,25 @@ current location. Each row has a name, type/class, shape or length, optional
 size, and short value preview. In smaller windows, each object's details stay
 together on wrapped rows rather than separating names from descriptions.
 
-Enter, Right, or a double-click opens a child. Left or Backspace returns to its
-parent. Tab cycles through **Children**, **Preview**, and **Attributes**. `/`
+<kbd>Enter</kbd>, Right, or a double-click opens a child. Left or <kbd>Backspace</kbd> returns to its
+parent. <kbd>Tab</kbd> cycles through **Children**, **Preview**, and **Attributes**. `/`
 filters names in Children and Attributes, and values in Preview. `[` and `]`
 change batches, and `s` toggles approximate sizes in structural views.
-F2 explains the explorer keys. Large containers are inspected in bounded
+<kbd>F2</kbd> explains the explorer keys. Large containers are inspected in bounded
 batches; size measurements are cached for visible records.
 
 ### Filtering preview values
 
-Open a data frame with `:view iris`, press Tab to select **Preview**, then press
+Open a data frame with `:view iris`, press <kbd>Tab</kbd> to select **Preview**, then press
 `/`. The **Filter values:** field appears. Type `virginica` to keep rows with
 that text in any column. Matching is literal and case-insensitive, including
 Unicode text. The filter searches beyond the current preview batch, and it can
 match a column that is not currently visible in a narrow terminal. Original row
 numbers and row names are retained so you can locate results in the source.
 
-Press **Enter** to keep the filter. Press **Escape** while editing to restore
-the previous filter and scroll position. **Ctrl+U** clears the query, and
-Backspace removes one Unicode character. Pasting into Preview starts or edits
+Press <kbd>Enter</kbd> to keep the filter. Press <kbd>Escape</kbd> while editing to restore
+the previous filter and scroll position. <kbd>Ctrl+U</kbd> clears the query, and
+<kbd>Backspace</kbd> removes one Unicode character. Pasting into Preview starts or edits
 the value filter; it never changes the object. A clear no-match message appears
 when nothing qualifies. `[` and `]` page through matching rows, and resizing
 keeps the filter active.
@@ -953,9 +1045,9 @@ text. They do not evaluate bindings or call custom printing methods.
 Lists, data frames, environments, S4 slots, function formals, bodies and
 closure environments can be inspected structurally. **Atomic vectors are
 leaves**, including numeric, character and logical columns, factors and Dates.
-Opening a data-frame column shows its values directly; Enter or Right does
+Opening a data-frame column shows its values directly; <kbd>Enter</kbd> or Right does
 not create an element child or another `[[1]]` breadcrumb. Long atomic-vector
-previews use bounded `[` / `]` batches, with Home/End and continued Up/Down
+previews use bounded `[` / `]` batches, with Home/End and continued <kbd>Up</kbd>/<kbd>Down</kbd>
 navigation. Matrices and arrays also remain value previews. Attributes stay
 available through their tab. List columns retain structural navigation into
 their list elements; any atomic value reached there is again a leaf.
@@ -976,24 +1068,24 @@ f <- function(x) mean(x, na.rm = TRUE)
 ```
 
 The editor shows the function's source with R highlighting, wrapped Unicode
-cursor movement and a compact shortcut bar. Enter inserts a newline here.
+cursor movement and a compact shortcut bar. <kbd>Enter</kbd> inserts a newline here.
 It does not execute the source.
 
-| Shortcut         | Function editor action                                   |
-| ---------------- | -------------------------------------------------------- |
-| Ctrl+S           | Validate and save the edited function in the workspace   |
-| Ctrl+X or Escape | Close; discard edits made since the last successful save |
-| Ctrl+Z / Ctrl+Y  | Undo / redo                                              |
-| Ctrl+W           | Find literal text, ignoring case                         |
-| Ctrl+N           | Jump to the next match                                   |
-| Tab              | Complete R names                                         |
-| Click / wheel    | Place the cursor / move through the source               |
+| Shortcut                               | Function editor action                                   |
+| -------------------------------------- | -------------------------------------------------------- |
+| <kbd>Ctrl+S</kbd>                      | Validate and save the edited function in the workspace   |
+| <kbd>Ctrl+X</kbd> or <kbd>Escape</kbd> | Close; discard edits made since the last successful save |
+| <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd>  | Undo / redo                                              |
+| <kbd>Ctrl+W</kbd>                      | Find literal text, ignoring case                         |
+| <kbd>Ctrl+N</kbd>                      | Jump to the next match                                   |
+| <kbd>Tab</kbd>                         | Complete R names                                         |
+| Click / wheel                          | Place the cursor / move through the source               |
 
 Keep the editor contents as one `function(...)` expression. Do not add
 `f <-` or a second expression. A successful save replaces `f` and keeps its
 original lexical environment and custom attributes. Its body and default
 arguments are not executed during validation. A parse error is shown in the
-editor and leaves the old function intact. Ctrl+S does not write an `.R` file;
+editor and leaves the old function intact. <kbd>Ctrl+S</kbd> does not write an `.R` file;
 it changes the function in the current R workspace.
 
 An inherited function is copied into your workspace when saved; package and
@@ -1013,11 +1105,11 @@ It uses no browser or network. Fonts and emulators determine how italics look;
 plain text remains readable when styling is disabled.
 
 Press `/` to search. **Every occurrence is highlighted**, including repeated
-matches on one line. Enter accepts the search. `n` jumps to the next occurrence;
+matches on one line. <kbd>Enter</kbd> accepts the search. `n` jumps to the next occurrence;
 `p` jumps to the previous one and wraps at the ends. The active occurrence has
 a distinct highlight. Search is literal and case-insensitive; regular-expression
 punctuation has no special meaning. A pasted query opens the search field.
-Arrows scroll, PageUp/PageDown page, and F2 shows the viewer's shortcuts.
+Arrows scroll, <kbd>PageUp</kbd>/<kbd>PageDown</kbd> page, and <kbd>F2</kbd> shows the viewer's shortcuts.
 Special characters are preserved without terminal overstrike backspaces.
 
 Normal values appear as ordinary output. Each message, warning or error has
@@ -1046,8 +1138,8 @@ to subsequent error links and requests for the most recent error.
 ```
 
 `:ai` alone opens the provider menu with the active choice marked and focused.
-Use Up/Down or a mouse click to focus a provider, then Enter to apply it.
-Escape or `q` cancels without saving a change. After `:ai `, Tab completes
+Use <kbd>Up</kbd>/<kbd>Down</kbd> or a mouse click to focus a provider, then <kbd>Enter</kbd> to apply it.
+<kbd>Escape</kbd> or `q` cancels without saving a change. After `:ai `, <kbd>Tab</kbd> completes
 provider identifiers. `:explain` prints a URL for the latest error
 using the currently selected provider. Add `minimal` to omit source code and
 the call trace. Add `copy` to copy the explanation prompt to the clipboard and
@@ -1125,7 +1217,7 @@ provider's control.
 
 With mouse handling enabled, drag over any visible transcript, editor, sidebar,
 palette, object table, documentation page or file view to select its rendered
-text. Releasing the button copies the selection. **Ctrl+drag** selects a
+text. Releasing the button copies the selection. **<kbd>Ctrl</kbd>+drag** selects a
 rectangle, which is useful for a table column. Copying strips terminal styling
 and preserves complete Unicode graphemes. An ordinary short click retains its
 contextual action, such as moving the editor cursor or staging a palette command.
@@ -1144,7 +1236,7 @@ If there is no system clipboard helper, Prism retains a session copy and can
 send an OSC 52 copy request to a supporting terminal. A terminal can reject
 that request, so the status does not claim system-clipboard success unless it
 is confirmed. Clipboard reading then uses the last Prism selection, or you can
-use the terminal's own paste shortcut, commonly Ctrl+Shift+V.
+use the terminal's own paste shortcut, commonly <kbd>Ctrl+Shift+V</kbd>.
 
 `:mouse off` restores normal host mouse behavior. Windows Terminal also supports
 [Shift+drag to use host selection while an application handles the mouse](https://learn.microsoft.com/en-us/windows/terminal/selection).
@@ -1169,20 +1261,20 @@ is enabled. Later sessions use that saved choice, even if the desktop changes.
 An explicit theme always takes precedence over the saved one.
 
 Enter `:theme`, or `:t`, to open the theme picker. The current theme is marked
-and focused initially. Use Up/Down or a mouse click to focus another theme.
-**Enter applies and saves the focused choice, then redraws the whole screen.**
+and focused initially. Use <kbd>Up</kbd>/<kbd>Down</kbd> or a mouse click to focus another theme.
+**<kbd>Enter</kbd> applies and saves the focused choice, then redraws the whole screen.**
 Moving the focus alone leaves the active theme unchanged. Outside the search
-field, Escape or `q` closes the picker without applying a change.
+field, <kbd>Escape</kbd> or `q` closes the picker without applying a change.
 
 Press `/` to search the theme names and details. The shared viewer highlights
-matches and supports `n`/`p` navigation. While the search field is active, Enter
-finishes the search; press Enter again to apply the focused theme. Escape from
+matches and supports `n`/`p` navigation. While the search field is active, <kbd>Enter</kbd>
+finishes the search; press <kbd>Enter</kbd> again to apply the focused theme. <kbd>Escape</kbd> from
 the search field cancels the search before returning to normal picker controls.
 
 You can also apply a known choice directly with `:theme NAME`, for example
 `:theme white`, or use `:theme auto` to read the desktop appearance again and
 remember the detected theme. The picker's last entry, `auto (desktop appearance)`,
-performs the same detection when accepted with Enter. In a plain interactive
+performs the same detection when accepted with <kbd>Enter</kbd>. In a plain interactive
 console, the picker uses a numbered menu; enter a number to choose or `0` to
 cancel. When invoked by
 noninteractive tooling, it prints the theme list and a `:theme NAME` hint
@@ -1219,8 +1311,8 @@ color changes and restoration; Microsoft documents
 Terminal hosts that ignore these controls may need a contrasting cursor
 configured in their appearance settings.
 
-Theme, pipe, mouse, rainbow colors, cursor pair highlighting, automatic pairing, AI provider, custom AI
-URL and shortcut changes are saved by default in
+Theme, command prefix, pipe, mouse, rainbow colors, cursor pair highlighting,
+automatic pairing, AI provider, custom AI URL and shortcut changes are saved by default in
 `file.path(tools::R_user_dir("prismrepl", "config"), "preferences.dcf")`.
 `:settings` opens a preferences menu: select a setting to open its choices,
 or select Preferences file to view the path. `:bind` and `:keys` show effective
@@ -1245,7 +1337,7 @@ contains data, not executable R code.
 ```
 
 `:settings reset` resets all persistent preferences together: a fresh desktop
-theme choice, native pipe, mouse on, rainbow on, cursor pair highlighting on,
+theme choice, colon command prefix, native pipe, mouse on, rainbow on, cursor pair highlighting on,
 automatic pairing on, Mistral
 AI, no custom URL, and the default keyboard shortcuts. `:bind reset` resets only
 the shortcuts. Both commands honor the persistence settings for the session.
@@ -1256,9 +1348,9 @@ footers show effective bindings. Shared viewer navigation follows those
 bindings; mode-specific operations such as palette sorting or function-editor
 saving have their own documented keys.
 
-**Alt+Enter has no default Prism binding** because Windows Terminal uses it
-for fullscreen. Ctrl+Shift+M may also be reserved by Windows Terminal's mark
-mode; use Alt+M or your own mapping. A shortcut captured by the terminal cannot
+**<kbd>Alt+Enter</kbd> has no default Prism binding** because Windows Terminal uses it
+for fullscreen. <kbd>Ctrl+Shift+M</kbd> may also be reserved by Windows Terminal's mark
+mode; use <kbd>Alt+M</kbd> or your own mapping. A shortcut captured by the terminal cannot
 reach R until its host binding is changed. See the
 [Windows Terminal action reference](https://learn.microsoft.com/en-us/windows/terminal/customize-settings/actions).
 
@@ -1323,7 +1415,7 @@ text paths are available. Automatic color detection respects `NO_COLOR`;
 explicit `color = TRUE` overrides it. `unicode = FALSE` uses simple decoration
 characters while retaining Unicode input. Use `:doctor` for diagnostics.
 
-R evaluation is synchronous on its main thread. Ctrl+C can interrupt R code,
+R evaluation is synchronous on its main thread. <kbd>Ctrl+C</kbd> can interrupt R code,
 but a native extension that does not check interrupts can remain busy. Ordinary
 R output and conditions are captured for the transcript. External programs,
 direct writes to OS stderr, interactive menus, debuggers or some custom console
@@ -1387,13 +1479,13 @@ For CRAN, build the submission archive with R. From the repository root:
 
 ```sh
 R CMD build .
-python3 tools/check-source-archive.py prismrepl_0.6.5.tar.gz
-R CMD check --as-cran prismrepl_0.6.5.tar.gz
+python3 tools/check-source-archive.py prismrepl_0.6.8.tar.gz
+R CMD check --as-cran prismrepl_0.6.8.tar.gz
 ```
 
 Use `python` if that is your Python 3 executable, as on many Windows installs.
 The archive check verifies the build timestamp, metadata and source contents.
-Submit the same checked `prismrepl_0.6.5.tar.gz` file unchanged. Repeat the build
+Submit the same checked `prismrepl_0.6.8.tar.gz` file unchanged. Repeat the build
 and check after any source or metadata edit. R's build process applies
 `.Rbuildignore`; manually compressing the checkout does not apply those rules.
 The GitHub ZIP contains the README, figures, workflows and developer logs. The
@@ -1421,7 +1513,7 @@ installation you check with, then continue using the ordinary check command:
 
 ```sh
 Rscript --no-init-file --no-site-file tools/fix-check-flags.R --apply
-R CMD check --as-cran prismrepl_0.6.5.tar.gz
+R CMD check --as-cran prismrepl_0.6.8.tar.gz
 ```
 
 The standalone download `prismrepl-fix-check-flags.R` contains the same tool
@@ -1463,7 +1555,7 @@ clock lookup. If its services are unavailable, the optional audited driver
 verifies UTC independently before running the complete check:
 
 ```sh
-Rscript --no-init-file --no-site-file tools/check-package.R prismrepl_0.6.5.tar.gz
+Rscript --no-init-file --no-site-file tools/check-package.R prismrepl_0.6.8.tar.gz
 ```
 
 The standalone `prismrepl-check.R` includes the driver and its helpers in one
@@ -1499,7 +1591,7 @@ setup tool and the audited driver's profile, clock and failure handling.
 
 ### Binary release workflow
 
-Tagging `v0.6.5` builds six compiled packages and creates a **draft** GitHub
+Tagging `v0.6.8` builds six compiled packages and creates a **draft** GitHub
 Release only if every target passes its check and build. `workflow_dispatch`
 builds downloadable CI artifacts without creating a release. Its R-version
 selector also supports the latest R 4.5 patch or exact R 4.5.0, so older-R users

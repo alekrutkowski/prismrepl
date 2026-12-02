@@ -1,9 +1,8 @@
-* checking for file ‘/workspace/scratch/62ed418800ca/prismrepl/DESCRIPTION’ ... OK
+* checking for file ‘../prismrepl/DESCRIPTION’ ... OK
 * preparing ‘prismrepl’:
 * checking DESCRIPTION meta-information ... OK
 * cleaning src
 * checking for LF line-endings in source and make files and shell scripts
 * checking for empty or unneeded directories
-Removed empty directory ‘prismrepl/tests/testthat/_snaps’
-* building ‘prismrepl_0.6.5.tar.gz’
+* building ‘prismrepl_0.6.8.tar.gz’
 

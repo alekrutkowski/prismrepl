@@ -21,9 +21,11 @@ complete_r(
 
 \item{limit}{Maximum number of candidates.}
 
-\item{commands_file}{Custom registry path used for colon-command completion,
+\item{commands_file}{Custom registry path used for console-command completion,
 or NULL for session-only custom commands. Functions are not invoked or
-deserialized for name completion.}
+deserialized for name completion. Every prefix from
+\code{\link[=repl_command_prefixes]{repl_command_prefixes()}} is accepted, and completion retains the prefix
+typed in the input.}
 }
 \value{
 A list containing \code{start} and \code{end}, the zero-based code-point offsets

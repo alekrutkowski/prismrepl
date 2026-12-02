@@ -24,6 +24,8 @@ to the ordinary R prompt. Native terminal mode is used only for interactive
 terminal input; \code{mode = "basic"} uses the host console's line editor.
 Supported terminals use a responsive full-screen layout by default. Set
 \code{config = repl_config(ui = "inline")} to retain the terminal's own scrollback.
+Use \verb{:prefix} to choose and save a preferred command prefix. All characters
+listed by \code{\link[=repl_command_prefixes]{repl_command_prefixes()}} remain accepted, including \code{:}.
 }
 \examples{
 if (interactive()) repl()

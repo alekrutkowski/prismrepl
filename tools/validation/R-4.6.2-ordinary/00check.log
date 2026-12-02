@@ -1,4 +1,4 @@
-* using log directory ‘/workspace/scratch/62ed418800ca/runtime/validation065/R-4.6.2-ordinary/prismrepl.Rcheck’
+* using log directory ‘/workspace/scratch/62ed418800ca/runtime/validation068/R-4.6.2-ordinary/prismrepl.Rcheck’
 * using R version 4.6.2 (2026-10-29)
 * using platform: x86_64-pc-linux-gnu
 * R was compiled by
@@ -6,12 +6,12 @@
     GNU Fortran (Debian 16.2.0-4) 16.2.0
 * running under: Debian GNU/Linux 13 (trixie)
 * using session charset: UTF-8
-* current time: 2026-11-27 10:33:09 UTC
+* current time: 2026-12-02 09:01:17 UTC
 * using option ‘--as-cran’
 * checking for file ‘prismrepl/DESCRIPTION’ ... OK
-* this is package ‘prismrepl’ version ‘0.6.5’
+* this is package ‘prismrepl’ version ‘0.6.8’
 * package encoding: UTF-8
-* checking CRAN incoming feasibility ... [3s/39s] NOTE
+* checking CRAN incoming feasibility ... [3s/38s] NOTE
 Maintainer: ‘Alek Rutkowski <alek.rutkowski@gmail.com>’
 
 New submission
@@ -67,7 +67,7 @@ New submission
 * checking examples ... OK
 * checking for unstated dependencies in ‘tests’ ... OK
 * checking tests ... [28s/28s] OK
-  Running ‘testthat.R’ [27s/28s]
+  Running ‘testthat.R’ [28s/28s]
 * checking PDF version of manual ... OK
 * checking HTML version of manual ... OK
 * checking for non-standard things in the check directory ... OK

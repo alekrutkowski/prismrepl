@@ -28,9 +28,9 @@
   :git  (:g)                      Show tracked-file Git status for the current directory.                                          
   :shell COMMAND  (:sh)           Run a system shell command without an R string; preserve shell quotes, pipes and redirects.      
   [History and errors]                                                                                                             
-  :history [TEXT]  (:hi)          Browse submitted R expressions and colon commands; optionally filter literal text.               
+  :history [TEXT]  (:hi)          Browse submitted R expressions and console commands; optionally filter literal text.             
   :recall NUMBER  (:re)           Place a numbered history entry in the input for editing and approval.                            
   :trace  (:tr)                   Show the most recent error's captured call trace.                                                
   :explain [copy] [minimal]       Show an AI explanation link, or copy its prompt; minimal omits source and call trace.            
- 40/40 commands. Selection fills the input; review arguments and press Enter there to run.                                         
+ 41/41 commands. Selection fills the input; review arguments and press Enter there to run.                                         
  Enter stage command  Up/Down move  Tab sort  Ctrl+U clear  Escape cancel                                                          

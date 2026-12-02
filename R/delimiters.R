@@ -203,7 +203,7 @@
             "text must be scalar text" = is.character(text) && length(text) == 1L && !is.na(text))
   candidates <- c("(", "[", "{", ")", "]", "}", '"', "'", "`")
   if (identical(config$autopair, FALSE) || !text %in% candidates ||
-      startsWith(trimws(paste0(state$chars, collapse = ""), which = "left"), ":"))
+      .is_command_input(paste0(state$chars, collapse = "")))
     return(.editor_replace_checked(state, config, text = text))
   before <- paste0(utils::head(state$chars, state$cursor), collapse = "")
   context <- .editor_pair_context(before)
@@ -256,7 +256,7 @@
       state$chars[pairs$open] == pairs$left & state$chars[pairs$close] == pairs$right)
   if (pair) {
     before <- paste0(utils::head(state$chars, state$cursor - 1L), collapse = "")
-    pair <- !startsWith(trimws(before, which = "left"), ":") &&
+    pair <- !.is_command_input(before) &&
       .editor_pair_context(before)$kind == "code"
   }
   out <- .editor_replace(state, state$cursor - 1L,

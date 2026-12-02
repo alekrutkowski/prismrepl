@@ -15,7 +15,8 @@ repl_settings(
   autopair = NULL,
   ai_provider = NULL,
   ai_url = NULL,
-  match_pairs = NULL
+  match_pairs = NULL,
+  command_prefix = NULL
 )
 }
 \arguments{
@@ -43,15 +44,20 @@ It is retained when switching to a built-in provider for convenient reuse.}
 
 \item{match_pairs}{Optional logical preference for highlighting the matching
 bracket or quote pair at the cursor, including compound raw-string quotes.}
+
+\item{command_prefix}{Optional preferred command character or its name from
+\code{\link[=repl_command_prefixes]{repl_command_prefixes()}}. The preference controls hints, menus and inserted
+commands; all supported prefixes remain accepted for command input.}
 }
 \value{
 A list of saved preferences. Unset preferences are absent.
 }
 \description{
 With no changes, read the saved preferences. Supplying a theme, key bindings,
-pipe, mouse, editing or AI-provider preference validates and saves the change.
+pipe, mouse, editing, command-prefix or AI-provider preference validates and saves the change.
 Console commands \verb{:theme}, \verb{:bind}, \verb{:unbind}, \verb{:pipe}, \verb{:mouse}, \verb{:rainbow},
-\verb{:autopair}, \verb{:match} and \verb{:ai} use the same file.
+\verb{:autopair}, \verb{:match}, \verb{:prefix} and \verb{:ai} use the same file. Command examples
+use the default colon; all characters in \code{\link[=repl_command_prefixes]{repl_command_prefixes()}} are accepted.
 Explicit arguments to \code{\link[=repl_config]{repl_config()}} override saved values for that session.
 Use \code{repl_config(settings_file = NULL)} for a fully temporary configuration,
 or \code{persist = FALSE} to read preferences without saving console changes.

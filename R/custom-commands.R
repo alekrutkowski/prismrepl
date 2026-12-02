@@ -26,14 +26,18 @@ repl_commands_file <- function(settings_file = repl_settings_file()) {
   out
 }
 
-#' Define Persistent Custom Colon Commands
+#' Define Persistent Custom Console Commands
 #'
-#' Register an ordinary R function as a colon command. Names are case
-#' insensitive, may start with a colon, and otherwise contain ASCII letters,
+#' Register an ordinary R function as a console command. Names are case
+#' insensitive, may start with any [repl_command_prefixes()] character, and otherwise contain ASCII letters,
 #' digits, underscores or hyphens, beginning with a letter. An optional alias
 #' follows the same rules; a short alias is usually easiest to type. Built-in
 #' commands and aliases cannot be replaced. Replacing a custom definition
 #' requires `replace = TRUE`.
+#' Previously saved definitions that conflict with a newly added built-in
+#' command remain listed and removable. Conflicting custom names are disabled;
+#' a conflicting alias is disabled while its canonical command remains usable.
+#' Reading the registry never changes these saved definitions.
 #'
 #' Every supplied argument is a character vector of length one. Functions with
 #' exactly one formal argument, without `...`, receive the complete command
@@ -65,7 +69,7 @@ repl_commands_file <- function(settings_file = repl_settings_file()) {
 #' Registry files are limited to 16 MiB, including captured data. `file = NULL`
 #' selects a separate registry that lasts only for the current R process.
 #'
-#' @param name Command name, optionally prefixed with a colon. Removal also
+#' @param name Command name, optionally prefixed with a supported character. Removal also
 #'   accepts a custom alias.
 #' @param fun An ordinary R function, including functions with no arguments or
 #'   `...`. Wrap a primitive in `function(...)` before registering it.
@@ -76,6 +80,8 @@ repl_commands_file <- function(settings_file = repl_settings_file()) {
 #' @param replace Allow replacing a custom command with the same canonical name.
 #' @param external Temporarily restore the ordinary terminal while this command
 #'   runs, for programs requiring terminal input. Defaults to `FALSE`.
+#' @param command_prefix Prefix used in returned command metadata; defaults to
+#'   `:`. Definitions are independent of the preferred prefix in a console.
 #' @return `repl_add_command()` returns the command's one-row metadata data frame
 #'   invisibly. `repl_custom_commands()` returns metadata for all custom
 #'   commands, with `name`, `alias`, `usage`, `description`, `persistent` and
@@ -105,6 +111,9 @@ repl_add_command <- function(name, fun, description = "", alias = NULL,
             "replace and external must be logical" = .is_flag(replace) && .is_flag(external))
   description <- enc2utf8(description)
   if (!nzchar(description)) description <- "Custom R command."
+  builtin <- .builtin_command_catalog()
+  stopifnot("custom commands cannot replace built-in commands or aliases" =
+              !any(c(name, alias) %in% c(builtin$id, builtin$alias)))
   entries <- .custom_command_entries(file, strict = TRUE)
   stopifnot("custom command already exists; use replace = TRUE" =
               replace || !name %in% names(entries))
@@ -132,9 +141,9 @@ repl_add_command <- function(name, fun, description = "", alias = NULL,
 
 #' @rdname repl_add_command
 #' @export
-repl_custom_commands <- function(file = repl_commands_file()) {
+repl_custom_commands <- function(file = repl_commands_file(), command_prefix = ":") {
   out <- .custom_command_metadata(.custom_command_entries(file, strict = TRUE),
-                                  persistent = !is.null(file))
+                                  persistent = !is.null(file), command_prefix = command_prefix)
   stopifnot("custom commands must have metadata columns" = is.data.frame(out) &&
               identical(names(out), c("name", "alias", "usage", "description", "persistent", "external")))
   out
@@ -158,12 +167,13 @@ repl_remove_command <- function(name, file = repl_commands_file()) {
 }
 
 #' Normalize a Custom Command Identifier
-#' @param name One identifier, optionally prefixed by a colon.
+#' @param name One identifier, optionally prefixed by a supported character.
 #' @return A validated lowercase identifier.
 #' @noRd
 .custom_command_name <- function(name) {
   stopifnot("command name must be a nonempty character scalar" = .is_text(name))
-  out <- chartr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", sub("^:", "", name))
+  if (substr(name, 1L, 1L) %in% unname(repl_command_prefixes())) name <- substring(name, 2L)
+  out <- chartr("ABCDEFGHIJKLMNOPQRSTUVWXYZ", "abcdefghijklmnopqrstuvwxyz", name)
   stopifnot("command names must start with an ASCII letter and contain only letters, digits, _ or -" =
               grepl("^[a-z][a-z0-9_-]*$", out),
             "command names must contain at most 64 characters" = nchar(out) <= 64L)
@@ -231,10 +241,7 @@ repl_remove_command <- function(name, file = repl_commands_file()) {
   }))
   tokens <- c(names(entries), vapply(entries, `[[`, character(1L), "alias"))
   tokens <- tokens[nzchar(tokens)]
-  builtin <- .builtin_command_catalog()
-  stopifnot("custom command names and aliases must not collide" = !anyDuplicated(tokens),
-            "custom commands cannot replace built-in commands or aliases" =
-              !any(tokens %in% c(builtin$id, builtin$alias)))
+  stopifnot("custom command names and aliases must not collide" = !anyDuplicated(tokens))
   entries
 }
 
@@ -266,7 +273,7 @@ repl_remove_command <- function(name, file = repl_commands_file()) {
   previous <- .custom_command_state[[key]]
   if (is.null(file)) {
     if (is.null(previous)) .custom_command_state[[key]] <- list(entries = list(),
-      functions = list(), signature = NULL, error = NULL, warned = FALSE)
+      functions = list(), signature = NULL, error = NULL, warned = FALSE, conflicts_warned = FALSE)
     return(.custom_command_state[[key]]$entries)
   }
   signature <- .custom_command_signature(key)
@@ -289,7 +296,9 @@ repl_remove_command <- function(name, file = repl_commands_file()) {
     })
     cache <- list(entries = entries, functions = .custom_command_functions(entries, previous),
       signature = signature, error = problem, warned = !is.null(previous) &&
-        identical(previous$signature, signature) && identical(previous$error, problem) && isTRUE(previous$warned))
+        identical(previous$signature, signature) && identical(previous$error, problem) && isTRUE(previous$warned),
+      conflicts_warned = !is.null(previous) && identical(previous$signature, signature) &&
+        isTRUE(previous$conflicts_warned))
     .custom_command_state[[key]] <- cache
   }
   cache <- .custom_command_state[[key]]
@@ -341,8 +350,48 @@ repl_remove_command <- function(name, file = repl_commands_file()) {
   }
   .custom_command_state[[key]] <- list(entries = entries,
     functions = .custom_command_functions(entries, previous),
-    signature = signature, error = NULL, warned = FALSE)
+    signature = signature, error = NULL, warned = FALSE,
+    conflicts_warned = !is.null(previous) && identical(previous$signature, signature) &&
+      isTRUE(previous$conflicts_warned))
   invisible(NULL)
+}
+
+#' Keep Built-In Commands Available After a Registry Upgrade
+#' @param file Registry path or NULL.
+#' @return Runtime records with reserved canonical names omitted and reserved
+#'   aliases disabled, without modifying the saved records.
+#' @noRd
+.custom_command_runtime_entries <- function(file) {
+  entries <- .custom_command_entries(file)
+  if (!length(entries)) return(entries)
+  builtin <- .builtin_command_catalog()
+  reserved <- c(builtin$id, builtin$alias)
+  names_blocked <- names(entries) %in% reserved
+  aliases <- vapply(entries, `[[`, character(1L), "alias")
+  aliases_blocked <- aliases %in% reserved
+  if (any(names_blocked | aliases_blocked)) {
+    key <- .custom_command_key(file)
+    cache <- .custom_command_state[[key]]
+    if (!isTRUE(cache$conflicts_warned)) {
+      cache$conflicts_warned <- TRUE
+      .custom_command_state[[key]] <- cache
+      conflicts <- c(if (any(names_blocked)) paste0("disabled names: ",
+        paste(names(entries)[names_blocked], collapse = ", ")),
+        if (any(aliases_blocked)) paste0("disabled aliases: ",
+          paste(aliases[aliases_blocked], collapse = ", ")))
+      warning(paste0("Saved custom commands conflict with built-in commands or aliases (",
+        paste(conflicts, collapse = "; "), "). Their definitions remain saved. ",
+        "Inspect them with repl_custom_commands(); remove or re-register them under unused names or aliases."),
+        call. = FALSE)
+    }
+  }
+  out <- lapply(entries[!names_blocked], function(entry) {
+    if (entry$alias %in% reserved) entry$alias <- ""
+    entry
+  })
+  stopifnot("runtime custom commands must not shadow built-ins" =
+              !any(c(names(out), vapply(out, `[[`, character(1L), "alias")) %in% reserved))
+  out
 }
 
 #' Find a Custom Definition and Restore It Only for Invocation
@@ -354,7 +403,7 @@ repl_remove_command <- function(name, file = repl_commands_file()) {
 .custom_command_lookup <- function(name, file, load = FALSE) {
   name <- .custom_command_name(name)
   stopifnot("load must be logical" = .is_flag(load))
-  entries <- .custom_command_entries(file)
+  entries <- .custom_command_runtime_entries(file)
   index <- match(name, names(entries))
   if (is.na(index)) index <- match(name, vapply(entries, `[[`, character(1L), "alias"))
   if (is.na(index)) return(NULL)
@@ -386,28 +435,32 @@ repl_remove_command <- function(name, file = repl_commands_file()) {
 
 #' Format Custom Command Signatures
 #' @param entry One validated command record.
+#' @param command_prefix Prefix used in displayed syntax.
 #' @return One command synopsis.
 #' @noRd
-.custom_command_usage <- function(entry) {
+.custom_command_usage <- function(entry, command_prefix = ":") {
   stopifnot("entry must contain signature metadata" = is.list(entry) && .is_text(entry$name) &&
               is.character(entry$parameters) && length(entry$required) == length(entry$parameters))
   arguments <- ifelse(entry$parameters == "...", "[ARG ...]",
     ifelse(entry$required, toupper(entry$parameters), paste0("[", toupper(entry$parameters), "]")))
-  out <- paste(c(paste0(":", entry$name), arguments), collapse = " ")
-  stopifnot("command usage must start with a colon" = .is_text(out) && startsWith(out, ":"))
+  command_prefix <- .normalize_command_prefix(command_prefix)
+  out <- paste(c(paste0(command_prefix, entry$name), arguments), collapse = " ")
+  stopifnot("command usage must start with its prefix" = .is_text(out) && startsWith(out, command_prefix))
   out
 }
 
 #' Expose Registry Metadata Without Function Environments
 #' @param entries Named validated records.
 #' @param persistent Whether these records have a backing file.
+#' @param command_prefix Prefix used in displayed syntax.
 #' @return A metadata data frame.
 #' @noRd
-.custom_command_metadata <- function(entries, persistent) {
+.custom_command_metadata <- function(entries, persistent, command_prefix = ":") {
+  command_prefix <- .normalize_command_prefix(command_prefix)
   stopifnot("entries must be a list" = is.list(entries), "persistent must be logical" = .is_flag(persistent))
   out <- data.frame(name = vapply(entries, `[[`, character(1L), "name"),
     alias = vapply(entries, `[[`, character(1L), "alias"),
-    usage = vapply(entries, .custom_command_usage, character(1L)),
+    usage = vapply(entries, .custom_command_usage, character(1L), command_prefix = command_prefix),
     description = vapply(entries, `[[`, character(1L), "description"),
     persistent = rep(persistent, length(entries)),
     external = vapply(entries, `[[`, logical(1L), "external"), row.names = NULL, stringsAsFactors = FALSE)
@@ -417,14 +470,16 @@ repl_remove_command <- function(name, file = repl_commands_file()) {
 
 #' Add Custom Metadata to the Shared Command Palette
 #' @param file Registry path or NULL.
+#' @param command_prefix Preferred prefix for labels and inserted commands.
 #' @return Command catalog rows without restoring functions.
 #' @noRd
-.custom_command_catalog <- function(file) {
-  entries <- .custom_command_entries(file)
-  metadata <- .custom_command_metadata(entries, persistent = !is.null(file))
+.custom_command_catalog <- function(file, command_prefix = ":") {
+  command_prefix <- .normalize_command_prefix(command_prefix)
+  entries <- .custom_command_runtime_entries(file)
+  metadata <- .custom_command_metadata(entries, persistent = !is.null(file), command_prefix = command_prefix)
   out <- data.frame(id = metadata$name, command = metadata$usage, alias = metadata$alias,
     group = rep("Custom", nrow(metadata)), description = metadata$description,
-    insert = vapply(entries, function(entry) paste0(":", entry$name,
+    insert = vapply(entries, function(entry) paste0(command_prefix, entry$name,
       if (length(entry$parameters)) " " else ""), character(1L)), row.names = NULL, stringsAsFactors = FALSE)
   stopifnot("custom catalog must have one row per definition" = nrow(out) == length(entries) && !anyNA(out))
   out

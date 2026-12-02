@@ -4,7 +4,7 @@
 #' @return A session-local environment; no terminal changes are made.
 #' @keywords internal
 #' @noRd
-screen_state <- function(max_lines = 4000L, title = "PRISM REPL", version = "0.6.5") {
+screen_state <- function(max_lines = 4000L, title = "PRISM REPL", version = "0.6.8") {
   stopifnot("max_lines must be a positive integer" = .is_count(max_lines, 1L),
             "title and version must be text" = .is_text(title) && .is_text(version))
   out <- new.env(parent = emptyenv())
@@ -720,9 +720,10 @@ screen_content_width <- function(screen, config, size = term_size()) {
     main[[layout$transcript_title + 1L]] <- .screen_cached(cache, "transcript_title",
       list(label, layout$main_width, style), .screen_rule(label, layout$main_width, config))
     transcript_rows <- .screen_cached(cache, "transcript_rows",
-      list(visible, count == 0L, layout$content_width, layout$transcript_height, style), {
+      list(visible, count == 0L, layout$content_width, layout$transcript_height, style, .command_prefix(config)), {
         if (!count) visible <- .screen_paint(c("Your R session starts here.",
-          "Type an expression below. Use the footer shortcuts or :help."), "muted", config)
+          .command_text("Type an expression below. Use the footer shortcuts or :help.",
+            .command_prefix(config))), "muted", config)
         visible <- utils::tail(visible, layout$transcript_height)
         .screen_paint(paste0(" ", vapply(visible, .screen_fit, character(1),
           width = layout$content_width), " "), "background", config)
@@ -746,7 +747,8 @@ screen_content_width <- function(screen, config, size = term_size()) {
   body_rows <- seq.int(body_first, body_last)
   sidebar_actions <- rep("", height)
   if (layout$sidebar) {
-    sidebar <- .screen_cached(cache, "sidebar", list(screen$sidebar, layout$sidebar_width, length(body_rows), style), {
+    sidebar <- .screen_cached(cache, "sidebar", list(screen$sidebar, layout$sidebar_width,
+      length(body_rows), style, .command_prefix(config)), {
       groups <- screen$sidebar
       if (is.character(groups)) groups <- list(WORKSPACE = groups)
       if (is.null(names(groups))) names(groups) <- paste("Section", seq_along(groups))
@@ -759,9 +761,11 @@ screen_content_width <- function(screen, config, size = term_size()) {
     sidebar_actions[body_rows + 1L] <- sidebar$actions
   } else rows[body_rows + 1L] <- main[body_rows + 1L]
   if (layout$status_row >= 0L) {
-    rows[[layout$status_row + 1L]] <- .screen_cached(cache, "status", list(screen$status, layout$usable, style), {
+    rows[[layout$status_row + 1L]] <- .screen_cached(cache, "status",
+      list(screen$status, layout$usable, style, .command_prefix(config)), {
       status <- if (length(screen$status)) paste(.safe_text(screen$status), collapse = "  |  ") else
-        "Ready  |  local R process  |  :status configures session information"
+        .command_text("Ready  |  local R process  |  :status configures session information",
+          .command_prefix(config))
       .screen_paint(.screen_fit(paste0(" ", status), layout$usable), "status", config)
     })
   }
@@ -858,7 +862,7 @@ screen_render <- function(screen, editor_frame = NULL, config, size = term_size(
   style <- list(config$theme, config$color, config$unicode)
   key <- list(layout, style, screen$revision, screen$scroll, screen$mode,
     screen$status, screen$sidebar, screen$title, screen$version, config$keybindings,
-    editor_frame$lines, editor_frame$searching)
+    editor_frame$lines, editor_frame$searching, .command_prefix(config))
   if (!is.null(screen$last_base_frame) && !is.null(previous) && identical(screen$cache$frame_key, key)) {
     frame <- screen$last_base_frame
     frame$cursor_row <- layout$editor_start + min(max(0L, editor_frame$cursor_row), layout$editor_height - 1L)

@@ -52,24 +52,29 @@
     if (is.null(args)) return(invisible(NULL))
     stopifnot("chosen provider must identify a menu entry" = .is_text(args) && args %in% providers$id)
     if (identical(args, "custom") && is.null(cfg$ai_url)) {
-      state$initial <- ":ai custom "
-      .emit("Custom AI needs an HTTPS URL containing {prompt}. Complete the staged :ai custom command to apply it.",
+      state$initial <- paste0(.command_prefix(cfg), "ai custom ")
+      .emit(.command_text("Custom AI needs an HTTPS URL containing {prompt}. Complete the staged :ai custom command to apply it.",
+        .command_prefix(cfg)),
         "message", cfg)
-      stopifnot("custom provider setup must be staged for editing" = identical(state$initial, ":ai custom "))
+      stopifnot("custom provider setup must be staged for editing" =
+                  identical(state$initial, paste0(.command_prefix(cfg), "ai custom ")))
       return(invisible(NULL))
     }
   }
-  stopifnot("use :ai PROVIDER or :ai custom URL" = length(args) <= 2L)
+  if (length(args) > 2L)
+    stop(.command_text("use :ai PROVIDER or :ai custom URL", .command_prefix(cfg)), call. = FALSE)
   provider <- tolower(args[[1L]])
-  stopifnot("a URL is allowed only after :ai custom" = length(args) == 1L || provider == "custom")
+  if (length(args) > 1L && provider != "custom")
+    stop(.command_text("a URL is allowed only after :ai custom", .command_prefix(cfg)), call. = FALSE)
   url <- if (length(args) == 2L) args[[2L]] else cfg$ai_url
   target <- .ai_target(provider, url)
   state$config$ai_provider <- target$provider
   state$config["ai_url"] <- list(url)
   saved <- .persist_preferences(state$config, c("ai_provider", "ai_url"))
-  .emit(paste0("AI provider: ", target$label, if (saved) " (saved). " else " (this session). ",
+  .emit(.command_text(paste0("AI provider: ", target$label, if (saved) " (saved). " else " (this session). ",
     if (target$prefill) "Error links include the prompt; :explain copy is also available." else
-      "Use :explain copy, open the provider, and paste the prompt."), "message", state$config)
+      "Use :explain copy, open the provider, and paste the prompt."), .command_prefix(state$config)),
+    "message", state$config)
   stopifnot("AI provider must be retained" = identical(state$config$ai_provider, target$provider))
   invisible(NULL)
 }
@@ -82,10 +87,10 @@
 .explain_command <- function(args, state) {
   stopifnot("args must be nonmissing text" = is.character(args) && !anyNA(args),
             "state must be an environment" = is.environment(state),
-            "no error is available" = !is.null(state$last_error$error),
-            "use :explain [copy] [minimal]" = length(args) <= 2L &&
-              all(args %in% c("copy", "minimal")) && !anyDuplicated(args))
+            "no error is available" = !is.null(state$last_error$error))
   cfg <- state$config
+  if (length(args) > 2L || !all(args %in% c("copy", "minimal")) || anyDuplicated(args))
+    stop(.command_text("use :explain [copy] [minimal]", .command_prefix(cfg)), call. = FALSE)
   error <- state$last_error
   include <- isTRUE(cfg$link_context) && !"minimal" %in% args
   target <- .ai_target(cfg$ai_provider, cfg$ai_url)
@@ -96,8 +101,9 @@
   url <- ai_link(error$error, error$code, error$trace, include_context = include,
                  provider = cfg$ai_provider, url = cfg$ai_url)
   .emit(url, "output", cfg)
-  if (!target$prefill) .emit(paste0(target$label,
+  if (!target$prefill) .emit(.command_text(paste0(target$label,
     " uses a pasted prompt. Use :explain copy", if (!include) " minimal", ", open the link, then paste."),
+    .command_prefix(cfg)),
     "message", cfg)
   stopifnot("explanation must have a destination" = .is_text(url))
   invisible(NULL)

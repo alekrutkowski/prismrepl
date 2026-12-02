@@ -31,7 +31,7 @@
               length(text) == 1L && !is.na(text),
             "cursor must be a valid character offset" = .is_count(cursor) &&
               cursor <= nchar(text, type = "chars"))
-  if (!nzchar(text) || startsWith(trimws(text), ":")) return(NULL)
+  if (!nzchar(text) || .is_command_input(text)) return(NULL)
   spans <- .r_lex_spans(text)
   tokens <- stringi::stri_sub(text, spans[, 1L], spans[, 2L])
   whitespace <- stringi::stri_detect_regex(tokens, "^\\s+$")

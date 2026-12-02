@@ -20,9 +20,10 @@ repl_settings_file <- function() {
 #' Configure Persistent Console Preferences
 #'
 #' With no changes, read the saved preferences. Supplying a theme, key bindings,
-#' pipe, mouse, editing or AI-provider preference validates and saves the change.
+#' pipe, mouse, editing, command-prefix or AI-provider preference validates and saves the change.
 #' Console commands `:theme`, `:bind`, `:unbind`, `:pipe`, `:mouse`, `:rainbow`,
-#' `:autopair`, `:match` and `:ai` use the same file.
+#' `:autopair`, `:match`, `:prefix` and `:ai` use the same file. Command examples
+#' use the default colon; all characters in [repl_command_prefixes()] are accepted.
 #' Explicit arguments to [repl_config()] override saved values for that session.
 #' Use `repl_config(settings_file = NULL)` for a fully temporary configuration,
 #' or `persist = FALSE` to read preferences without saving console changes.
@@ -47,6 +48,9 @@ repl_settings_file <- function() {
 #'   or `"custom"` with an `ai_url` template.
 #' @param ai_url Optional HTTPS URL template containing exactly one `{prompt}`.
 #'   It is retained when switching to a built-in provider for convenient reuse.
+#' @param command_prefix Optional preferred command character or its name from
+#'   [repl_command_prefixes()]. The preference controls hints, menus and inserted
+#'   commands; all supported prefixes remain accepted for command input.
 #' @return A list of saved preferences. Unset preferences are absent.
 #' @export
 #' @examples
@@ -57,7 +61,7 @@ repl_settings_file <- function() {
 repl_settings <- function(theme = NULL, keybindings = NULL, pipe = NULL,
                          mouse = NULL, file = repl_settings_file(), reset = FALSE,
                          rainbow = NULL, autopair = NULL, ai_provider = NULL,
-                         ai_url = NULL, match_pairs = NULL) {
+                         ai_url = NULL, match_pairs = NULL, command_prefix = NULL) {
   stopifnot("file must be a nonempty path" = .is_text(file),
             "reset must be logical" = .is_flag(reset),
             "theme must be NULL or a built-in theme" = is.null(theme) ||
@@ -69,6 +73,7 @@ repl_settings <- function(theme = NULL, keybindings = NULL, pipe = NULL,
             "autopair must be NULL or logical" = is.null(autopair) || .is_flag(autopair),
             "match_pairs must be NULL or logical" = is.null(match_pairs) || .is_flag(match_pairs))
   bindings <- if (is.null(keybindings)) NULL else repl_keybindings(keybindings)
+  if (!is.null(command_prefix)) command_prefix <- .normalize_command_prefix(command_prefix)
   out <- if (reset) list() else .read_preferences(file, warn = FALSE, strict = TRUE)
   if (!is.null(theme)) out$theme <- theme
   if (!is.null(pipe)) out$pipe <- pipe
@@ -76,13 +81,14 @@ repl_settings <- function(theme = NULL, keybindings = NULL, pipe = NULL,
   if (!is.null(rainbow)) out$rainbow <- rainbow
   if (!is.null(autopair)) out$autopair <- autopair
   if (!is.null(match_pairs)) out$match_pairs <- match_pairs
+  if (!is.null(command_prefix)) out$command_prefix <- command_prefix
   if (!is.null(ai_provider)) out$ai_provider <- ai_provider
   if (!is.null(ai_url)) out$ai_url <- ai_url
   .ai_target(if (is.null(out$ai_provider)) "mistral" else out$ai_provider, out$ai_url)
   if (!is.null(bindings)) out$keybindings <- .merge_keybindings(
     if (is.null(out$keybindings)) .default_keybindings() else out$keybindings, keybindings)
   if (reset || !all(vapply(list(theme, keybindings, pipe, mouse, rainbow, autopair,
-                               ai_provider, ai_url, match_pairs), is.null, logical(1))))
+                               ai_provider, ai_url, match_pairs, command_prefix), is.null, logical(1))))
     .write_preferences(out, file)
   stopifnot("preferences must be a named list or an empty list" = is.list(out) &&
               (!length(out) || !is.null(names(out))))
@@ -290,6 +296,8 @@ repl_keybindings <- function(overrides = NULL) {
       stopifnot("invalid saved pipe" = .is_text(fields$Pipe) && fields$Pipe %in% c("|>", "%>%"))
       result$pipe <- fields$Pipe
     }
+    if (!is.null(fields[["Command-Prefix"]]))
+      result$command_prefix <- .normalize_command_prefix(fields[["Command-Prefix"]])
     flags <- c(Mouse = "mouse", Rainbow = "rainbow", Autopair = "autopair", "Match-Pairs" = "match_pairs")
     supplied <- intersect(names(flags), names(fields))
     values <- lapply(fields[supplied], function(value) {
@@ -340,6 +348,7 @@ repl_keybindings <- function(overrides = NULL) {
     stop("Could not create the preferences directory.", call. = FALSE)
   fields <- c(Version = "1", if (!is.null(preferences$theme)) c(Theme = preferences$theme),
     if (!is.null(preferences$pipe)) c(Pipe = preferences$pipe),
+    if (!is.null(preferences$command_prefix)) c("Command-Prefix" = .normalize_command_prefix(preferences$command_prefix)),
     if (!is.null(preferences$mouse)) c(Mouse = if (preferences$mouse) "true" else "false"),
     if (!is.null(preferences$rainbow)) c(Rainbow = if (preferences$rainbow) "true" else "false"),
     if (!is.null(preferences$autopair)) c(Autopair = if (preferences$autopair) "true" else "false"),
@@ -386,7 +395,8 @@ repl_keybindings <- function(overrides = NULL) {
 .persist_preferences <- function(config, fields, reset = FALSE) {
   stopifnot("configuration must be a list" = is.list(config),
             "unknown preference field" = all(fields %in% c("theme", "pipe", "mouse", "keybindings",
-                                                          "rainbow", "autopair", "match_pairs", "ai_provider", "ai_url")))
+                                                          "rainbow", "autopair", "match_pairs", "ai_provider", "ai_url",
+                                                          "command_prefix")))
   if (!isTRUE(config$persist) || is.null(config$settings_file)) return(invisible(FALSE))
   values <- config[fields]
   if ("theme" %in% fields) values$theme <- config$theme$name

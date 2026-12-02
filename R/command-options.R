@@ -60,7 +60,7 @@
             "config must be a console configuration" = inherits(config, "prismrepl_config"))
   current <- if (value) "on" else "off"
   ids <- c("on", "off", if (toggle) "toggle")
-  data <- data.frame(id = ids, option = paste0(":", name, " ", ids),
+  data <- data.frame(id = ids, option = paste0(.command_prefix(config), name, " ", ids),
     description = c(paste0("Enable ", label, "."), paste0("Disable ", label, "."),
       if (toggle) paste0("Switch from ", current, " to ", if (value) "off" else "on", ".")),
     stringsAsFactors = FALSE)

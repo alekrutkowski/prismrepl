@@ -25,7 +25,9 @@
   chosen <- .tui_panel(character(), paste("Theme picker; current:", config$theme$name), config,
     formatter = function(width) .table_format(data, width), choose = TRUE, initial_record = current)
   if (is.null(chosen)) {
-    if (!interactive()) .emit("Use :theme NAME to apply a theme, or :theme auto to detect the desktop appearance.", "muted", config)
+    if (!interactive()) .emit(.command_text(
+      "Use :theme NAME to apply a theme, or :theme auto to detect the desktop appearance.",
+      .command_prefix(config)), "muted", config)
     return(NULL)
   }
   stopifnot("chosen theme must be a valid record" = .is_count(chosen, 1L) && chosen <= length(choices))

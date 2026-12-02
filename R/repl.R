@@ -6,6 +6,8 @@
 #' terminal input; `mode = "basic"` uses the host console's line editor.
 #' Supported terminals use a responsive full-screen layout by default. Set
 #' `config = repl_config(ui = "inline")` to retain the terminal's own scrollback.
+#' Use `:prefix` to choose and save a preferred command prefix. All characters
+#' listed by [repl_command_prefixes()] remain accepted, including `:`.
 #'
 #' @param envir Environment used for evaluation and workspace commands.
 #' @param config A configuration returned by [repl_config()].
@@ -61,7 +63,8 @@ repl <- function(envir = .GlobalEnv, config = repl_config(), mode = "auto") {
     .remember_initial_theme(cfg)
     state$config$theme_initial <- FALSE
   }
-  .emit(c("prismrepl 0.6.5", ":help commands  :keys shortcuts  :quit return to R"), "heading", cfg)
+  .emit(c("prismrepl 0.6.8", .command_text(":help commands  :keys shortcuts  :quit return to R",
+    .command_prefix(cfg))), "heading", cfg)
   if (!native) .emit("Basic console mode. Editing is provided by the host R console.", "muted", cfg)
   repeat {
     if (!state$running) break
@@ -102,7 +105,7 @@ repl <- function(envir = .GlobalEnv, config = repl_config(), mode = "auto") {
       cfg$screen$last_editor <- NULL
     }
     state$history <- .history_submit(state$history, text, cfg$history_limit)
-    if (startsWith(trimws(text), ":")) {
+    if (.is_command_input(text)) {
       tryCatch(.repl_command(text, state, envir),
         error = function(e) .emit(paste0("Command error: ", conditionMessage(e)), "error", cfg),
         interrupt = function(e) .emit("Cancelled.", "muted", cfg))
@@ -196,7 +199,7 @@ repl <- function(envir = .GlobalEnv, config = repl_config(), mode = "auto") {
   } else lines <- read_line("r> ")
   if (is.null(lines)) return(list(action = "eof", text = ""))
   repeat {
-    if (startsWith(trimws(lines), ":") || parse_status(lines) != "incomplete") break
+    if (.is_command_input(lines) || parse_status(lines) != "incomplete") break
     extra <- read_line("+  ")
     if (is.null(extra)) return(list(action = "eof", text = lines))
     lines <- paste(lines, extra, sep = "\n")
@@ -246,15 +249,16 @@ repl <- function(envir = .GlobalEnv, config = repl_config(), mode = "auto") {
 #' Console Command Reference
 #' @param details Include aliases, groups, identifiers and staged command text.
 #' @param commands_file Custom registry path, or NULL for session-only commands.
+#' @param command_prefix Prefix for displayed command syntax; defaults to `:`.
 #' @return A data frame of commands and descriptions. With `details = TRUE`,
 #'   returns the complete command registry used by the palette and completion.
 #' @export
 #' @examples
 #' repl_commands()
 #' repl_commands(details = TRUE)
-repl_commands <- function(details = FALSE, commands_file = repl_commands_file()) {
+repl_commands <- function(details = FALSE, commands_file = repl_commands_file(), command_prefix = ":") {
   stopifnot("details must be logical" = .is_flag(details))
-  catalog <- .command_catalog(commands_file)
+  catalog <- .command_catalog(commands_file, command_prefix)
   out <- if (details) catalog else catalog[c("command", "description")]
   stopifnot("command reference must contain matching descriptions" = is.data.frame(out) &&
               nrow(out) > 0L && !anyNA(out$description))
@@ -287,7 +291,9 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file())
   cmd <- parsed$command
   args <- parsed$args
   cfg <- state$config
-  need <- function(n) stopifnot("wrong number of command arguments; see :help" = length(args) == n)
+  usage <- function(ok, hint) do.call(stopifnot,
+    stats::setNames(list(ok), .command_text(hint, .command_prefix(cfg))))
+  need <- function(n) usage(length(args) == n, "wrong number of command arguments; see :help")
   panel <- function(lines, title) .tui_panel(lines, title, cfg)
   switch(cmd,
     help = {
@@ -296,7 +302,7 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file())
     },
     keys = .binding_menu(state, title = "Keyboard shortcuts"),
     commands = {
-      catalog <- .custom_command_catalog(cfg$commands_file)
+      catalog <- .custom_command_catalog(cfg$commands_file, .command_prefix(cfg))
       if (!nrow(catalog)) .emit(c("No custom commands registered for this configuration.",
         "Add one with prismrepl::repl_add_command(\"name\", function(text) ...)."), "message", cfg)
       else {
@@ -305,7 +311,7 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file())
       }
     },
     doc = {
-      stopifnot("use :doc TOPIC [PACKAGE]" = length(args) %in% 1:2)
+      usage(length(args) %in% 1:2, "use :doc TOPIC [PACKAGE]")
       view_help(args[1L], if (length(args) == 2L) args[2L] else NULL, cfg)
     },
     docs = { need(1L); view_help(NULL, args[1L], cfg) },
@@ -322,8 +328,8 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file())
     packages = .tui_table(loaded_packages(), "Packages and namespaces", cfg),
     detach = .batch_action("packages", args, state, envir),
     attach = {
-      stopifnot("use :attach PACKAGE ... with package names separated by spaces" =
-                  length(args) >= 1L && all(nzchar(args)))
+      usage(length(args) >= 1L && all(nzchar(args)),
+        "use :attach PACKAGE ... with package names separated by spaces")
       calls <- lapply(unique(args), function(package)
         substitute(base::library(PACKAGE, character.only = TRUE), list(PACKAGE = package)))
       call <- if (length(calls) == 1L) calls[[1L]] else
@@ -331,10 +337,10 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file())
       .command_evaluate(call, state, envir)
     },
     install = {
-      stopifnot("use :install PACKAGE ... or :install --refresh" = length(args) >= 1L)
+      usage(length(args) >= 1L, "use :install PACKAGE ... or :install --refresh")
       if (identical(args, "--refresh")) {
         index <- .cran_package_names(refresh = TRUE)
-        .emit(index$status, "message", cfg)
+        .emit(.command_text(index$status, .command_prefix(cfg)), "message", cfg)
       } else {
         stopifnot("supply package names separated by spaces" = all(grepl("^[A-Za-z][A-Za-z0-9.]*$", args)))
         .command_evaluate(substitute(utils::install.packages(PACKAGES, repos = REPOS),
@@ -343,10 +349,11 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file())
     },
     installgh = {
       need(1L)
-      stopifnot("use :installgh user/repo (optionally with @ref or a subdirectory)" =
-        grepl("^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+(?:[/@#][^[:space:]]+)?$", args[[1L]], perl = TRUE))
+      usage(grepl("^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9_.-]+(?:[/@#][^[:space:]]+)?$", args[[1L]], perl = TRUE),
+        "use :installgh user/repo (optionally with @ref or a subdirectory)")
       if (!requireNamespace("remotes", quietly = TRUE))
-        stop("The remotes package is needed. Run :install remotes, then retry :installgh.", call. = FALSE)
+        stop(.command_text("The remotes package is needed. Run :install remotes, then retry :installgh.",
+          .command_prefix(cfg)), call. = FALSE)
       .command_evaluate(substitute(remotes::install_github(REPO),
         list(REPO = args[[1L]])), state, envir, external = TRUE)
     },
@@ -381,6 +388,7 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file())
       state$config$pipe <- args[1L]
       .persist_preferences(state$config, "pipe")
     },
+    prefix = .prefix_command(args, state),
     bind = .bind_command(args, state),
     unbind = {
       if (!length(args)) args <- .binding_choice(cfg, title = "Disable a shortcut action", reset = FALSE)
@@ -389,17 +397,18 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file())
       .bind_command(c(args, "none"), state)
     },
     settings = {
-      stopifnot("use :settings or :settings reset" = !length(args) || identical(args, "reset"))
+      usage(!length(args) || identical(args, "reset"), "use :settings or :settings reset")
       if (length(args)) {
         defaults <- list(theme = repl_theme(.initial_theme(refresh = TRUE), color_depth = cfg$color_depth),
           pipe = "|>", mouse = TRUE, rainbow = TRUE, autopair = TRUE, match_pairs = TRUE,
-          ai_provider = "mistral", ai_url = NULL, keybindings = repl_keybindings(), theme_initial = FALSE)
+          ai_provider = "mistral", ai_url = NULL, keybindings = repl_keybindings(), theme_initial = FALSE,
+          command_prefix = ":")
         state$config[names(defaults)] <- defaults
         state$config$key_lookup <- .key_lookup(state$config$keybindings)
         if (is.environment(cfg$screen)) screen_invalidate(cfg$screen)
         .persist_preferences(state$config, c("theme", "pipe", "mouse", "keybindings",
-          "rainbow", "autopair", "match_pairs", "ai_provider", "ai_url"), reset = TRUE)
-        .emit("Appearance, editing, AI provider, shortcuts, pipe and mouse preferences reset.", "message", state$config)
+          "rainbow", "autopair", "match_pairs", "ai_provider", "ai_url", "command_prefix"), reset = TRUE)
+        .emit("Appearance, editing, AI provider, shortcuts, pipe, mouse and command-prefix preferences reset.", "message", state$config)
         if (is.environment(cfg$screen) && isTRUE(cfg$screen$active))
           screen_render(cfg$screen, config = state$config)
       } else .preferences_menu(state, envir)
@@ -432,7 +441,7 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file())
     trace = panel(if (length(state$last_error$trace)) state$last_error$trace else "No captured trace.", "Last error trace"),
     explain = .explain_command(args, state),
     files = {
-      stopifnot("use :files or :files PATH" = length(args) <= 1L)
+      usage(length(args) <= 1L, "use :files or :files PATH")
       staged <- .file_explorer(if (length(args)) args[[1L]] else getwd(), cfg)
       if (.is_text(staged)) state$initial <- staged
     },
@@ -442,7 +451,7 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file())
         list(PATH = path.expand(args[[1L]]))), state, envir)
     },
     cd = {
-      stopifnot("use :cd or :cd PATH" = length(args) <= 1L)
+      usage(length(args) <= 1L, "use :cd or :cd PATH")
       if (!length(args)) .emit(getwd(), "output", cfg) else setwd(path.expand(args[[1L]]))
     },
     pwd = .emit(getwd(), "output", cfg),
@@ -469,7 +478,8 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file())
     quit = { state$running <- FALSE },
     {
       definition <- .custom_command_lookup(cmd, cfg$commands_file, load = TRUE)
-      if (is.null(definition)) stop("Unknown command. Use :help.", call. = FALSE)
+      if (is.null(definition)) stop(.command_text("Unknown command. Use :help.",
+        .command_prefix(cfg)), call. = FALSE)
       call <- as.call(c(list(definition$fun), unname(as.list(args))))
       .command_evaluate(call, state, envir, external = definition$external,
         operation = "custom", source = text)
@@ -495,7 +505,8 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file())
     .emit("Default shortcuts restored.", "message", state$config)
   } else {
     action <- args[[1L]]
-    stopifnot("unknown action; use :bind to list action identifiers" = action %in% names(cfg$keybindings))
+    if (!action %in% names(cfg$keybindings)) stop(.command_text(
+      "unknown action; use :bind to list action identifiers", .command_prefix(cfg)), call. = FALSE)
     if (length(args) == 1L) .binding_menu(state, action, paste("Binding:", action))
     else {
       chords <- if (identical(args[-1L], "none")) character() else args[-1L]

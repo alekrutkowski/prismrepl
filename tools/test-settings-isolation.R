@@ -12,7 +12,7 @@ check_settings_isolation <- function(root = ".") {
   stopifnot("the real package test setup must exist" = file.exists(setup))
   directory <- withr::local_tempdir("prism-test-lifetime-")
   inherited <- file.path(directory, "personal-preferences.dcf")
-  writeLines(c("Version: 1", "AI-Provider: chatgpt", "Theme: white"), inherited)
+  writeLines(c("Version: 1", "AI-Provider: chatgpt", "Theme: white", "Command-Prefix: /"), inherited)
   original <- readBin(inherited, "raw", n = file.info(inherited)$size)
   inherited_commands <- file.path(directory, "personal-commands.rds")
   saveRDS(list(version = 1L, untouched = "personal registry sentinel"), inherited_commands)

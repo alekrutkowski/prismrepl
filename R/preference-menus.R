@@ -68,7 +68,7 @@
   data <- data.frame(id = table$id, name = table$id, key = table$key,
     action = table$action, stringsAsFactors = FALSE)
   if (reset && is.null(action)) data <- rbind(data, data.frame(id = "reset", name = "reset",
-    key = "", action = "Stage :bind reset to restore every default shortcut.",
+    key = "", action = .command_text("Stage :bind reset to restore every default shortcut.", .command_prefix(config)),
     stringsAsFactors = FALSE))
   out <- .command_choice(data, title, config, current = action)
   stopifnot("binding choice must be an action, reset, or cancellation" = is.null(out) ||
@@ -86,9 +86,10 @@
   stopifnot("state must be an environment" = is.environment(state))
   chosen <- .binding_choice(state$config, title, action)
   if (!is.null(chosen)) {
-    state$initial <- paste0(":bind ", chosen, if (chosen != "reset") " ")
+    command <- paste0(.command_prefix(state$config), "bind ")
+    state$initial <- paste0(command, chosen, if (chosen != "reset") " ")
     stopifnot("binding menu must stage a complete command prefix" =
-                .is_text(state$initial) && startsWith(state$initial, ":bind "))
+                .is_text(state$initial) && startsWith(state$initial, command))
   }
   invisible(NULL)
 }
@@ -104,17 +105,18 @@
   cfg <- state$config
   flag <- function(x) if (isTRUE(x)) "on" else "off"
   data <- data.frame(
-    id = c("theme", "pipe", "mouse", "rainbow", "autopair", "match", "ai", "custom", "bind",
+    id = c("theme", "prefix", "pipe", "mouse", "rainbow", "autopair", "match", "ai", "custom", "bind",
       "ui", "sidebar", "status", "persist", "path", "reset"),
-    setting = c("Theme", "Pipe", "Mouse", "Rainbow delimiters", "Automatic pairing", "Matching pair at cursor",
+    setting = c("Theme", "Command prefix", "Pipe", "Mouse", "Rainbow delimiters", "Automatic pairing", "Matching pair at cursor",
       "AI provider", "Custom AI URL", "Keyboard shortcuts", "Console layout", "Session pane",
       "Status fields", "Save changes", "Preferences file", "Reset preferences"),
-    value = c(cfg$theme$name, cfg$pipe, flag(cfg$mouse), flag(cfg$rainbow), flag(cfg$autopair), flag(cfg$match_pairs),
+    value = c(cfg$theme$name, .command_prefix(cfg), cfg$pipe, flag(cfg$mouse), flag(cfg$rainbow), flag(cfg$autopair), flag(cfg$match_pairs),
       cfg$ai_provider, if (is.null(cfg$ai_url)) "unset" else cfg$ai_url,
       paste(length(cfg$keybindings), "actions"), cfg$ui, flag(cfg$sidebar),
       if (length(cfg$status)) paste(cfg$status, collapse = " ") else "none", flag(cfg$persist),
       if (is.null(cfg$settings_file)) "disabled" else cfg$settings_file, "defaults"),
-    description = c("Choose and save a theme.", "Choose the pipe shortcut's operator.",
+    description = c("Choose and save a theme.", "Choose the saved prefix for hints, menus and inserted commands.",
+      "Choose the pipe shortcut's operator.",
       "Choose whether mouse interaction is enabled.", "Choose matching-delimiter colors.",
       "Choose automatic delimiter insertion.", "Highlight the matching bracket or quote pair at the cursor.",
       "Choose a provider for error-explanation links.",
@@ -124,16 +126,17 @@
       "View how preference saving is configured.", "View the preferences file location.",
       "Place :settings reset in the input for explicit submission."),
     stringsAsFactors = FALSE)
+  data$description <- .command_text(data$description, .command_prefix(cfg))
   choice <- .command_choice(data, "Preferences", cfg)
   if (is.null(choice)) return(invisible(NULL))
-  if (choice == "custom") state$initial <- paste0(":ai custom ", if (!is.null(cfg$ai_url)) cfg$ai_url)
-  else if (choice == "reset") state$initial <- ":settings reset"
+  if (choice == "custom") state$initial <- paste0(.command_prefix(cfg), "ai custom ", if (!is.null(cfg$ai_url)) cfg$ai_url)
+  else if (choice == "reset") state$initial <- paste0(.command_prefix(cfg), "settings reset")
   else if (choice == "persist") .tui_panel(c(paste("Save changes:", flag(cfg$persist)),
     "Set persist = TRUE or FALSE in repl_config() when starting the console.",
     "A NULL settings_file disables preference-file access."), "Preference saving", cfg)
   else if (choice == "path") .tui_panel(c("Preferences file:",
     if (is.null(cfg$settings_file)) "disabled" else cfg$settings_file), "Preferences file", cfg)
-  else .repl_command(paste0(":", choice), state, envir)
+  else .repl_command(paste0(.command_prefix(cfg), choice), state, envir)
   stopifnot("preferences menu must preserve the console configuration" =
               inherits(state$config, "prismrepl_config"))
   invisible(NULL)

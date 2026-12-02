@@ -4,12 +4,18 @@
 \alias{repl_commands}
 \title{Console Command Reference}
 \usage{
-repl_commands(details = FALSE, commands_file = repl_commands_file())
+repl_commands(
+  details = FALSE,
+  commands_file = repl_commands_file(),
+  command_prefix = ":"
+)
 }
 \arguments{
 \item{details}{Include aliases, groups, identifiers and staged command text.}
 
 \item{commands_file}{Custom registry path, or NULL for session-only commands.}
+
+\item{command_prefix}{Prefix for displayed command syntax; defaults to \code{:}.}
 }
 \value{
 A data frame of commands and descriptions. With \code{details = TRUE},

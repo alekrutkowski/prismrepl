@@ -396,21 +396,22 @@
             "cursor must be in the text" = .is_count(cursor) && cursor <= nchar(text),
             "workspace must be an environment" = is.environment(envir), "limit must be positive" = .is_count(limit, 1L))
   before <- substr(text, 1L, cursor)
-  if (!grepl("^[[:blank:]]*:", before)) return(NULL)
-  catalog <- .command_catalog(commands_file)
-  leading <- nchar(before) - nchar(sub("^[[:blank:]]*", "", before))
+  if (!.is_command_input(before)) return(NULL)
+  leading <- nchar(before) - nchar(sub("^[[:space:]]*", "", before))
   head <- substring(before, leading + 1L)
-  if (!grepl("[[:blank:]]", head)) {
+  prefix <- substr(head, 1L, 1L)
+  catalog <- .command_catalog(commands_file, prefix)
+  delimiter <- regexpr("[[:blank:]]+", head)
+  if (delimiter[[1L]] < 0L) {
     token <- tolower(substring(head, 2L))
     pool <- c(catalog$id, catalog$alias[nzchar(catalog$alias)])
-    pool <- paste0(":", sort(unique(pool[startsWith(pool, token)])))
+    pool <- paste0(prefix, sort(unique(pool[startsWith(pool, token)])))
     return(list(start = as.integer(leading), end = as.integer(cursor), candidates = utils::head(pool, limit)))
   }
-  command <- tolower(sub("^:([^[:blank:]]+).*", "\\1", head))
+  command <- tolower(substr(head, 2L, delimiter[[1L]] - 1L))
   id <- match(command, catalog$id)
   if (is.na(id)) id <- match(command, catalog$alias)
   command <- if (!is.na(id)) catalog$id[[id]] else command
-  delimiter <- regexpr("[[:blank:]]+", head)
   offset <- leading + as.integer(delimiter) + attr(delimiter, "match.length") - 1L
   if (command %in% c("source", "cd", "files"))
     return(.complete_command_path(before, offset, cursor, command == "cd", limit))
@@ -420,12 +421,13 @@
   token <- substr(before, start + 1L, cursor)
   note <- ""
   pool <- switch(command,
+    prefix = c(unname(repl_command_prefixes()), names(repl_command_prefixes())),
     commands = .custom_command_catalog(commands_file)$id,
     attach = base::.packages(all.available = TRUE),
     docs = base::.packages(all.available = TRUE),
     install = {
       index <- .cran_package_names()
-      note <- index$status
+      note <- .command_text(index$status, prefix)
       c(index$names, "--refresh")
     },
     detach = sub("^package:", "", search()[startsWith(search(), "package:")]),

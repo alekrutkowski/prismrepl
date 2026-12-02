@@ -18,8 +18,8 @@ Type 'q()' to quit R.
 > library(testthat)
 > library(prismrepl)
 > test_check("prismrepl")
-[ FAIL 0 | WARN 0 | SKIP 0 | PASS 3610 ]
+[ FAIL 0 | WARN 0 | SKIP 0 | PASS 4224 ]
 > 
 > proc.time()
    user  system elapsed 
- 27.014   1.337  28.384 
+ 24.303   1.238  25.569 

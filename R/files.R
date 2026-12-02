@@ -241,6 +241,7 @@
         c(.viewer_keys(config, "submit"), .viewer_keys(config, "backspace"), "/", "c", "s", .viewer_keys(config, "escape"))) else
         stats::setNames(c("scroll", "page", "stage :source", "back"),
           c(.viewer_keys(config, c("up", "down")), .viewer_keys(config, "scroll_down"), "s", .viewer_keys(config, "escape")))
+      hints <- .command_text(hints, .command_prefix(config))
       caption <- if (searching) paste0("Filter: ", query) else .footer_hints(hints, config, layout$width - 1L)
       footer <- if (nzchar(status)) status else if (!is.null(preview)) paste0("Line ", cursor, "/", length(lines), "  File is unchanged") else
         paste0(nrow(entries) - 1L, " entries", if (attr(entries, "total") > nrow(entries) - 1L) " (bounded listing; filter to narrow it)" else "",
@@ -287,11 +288,11 @@
       if (!is.null(preview)) { preview <- preview_path <- NULL; cursor <- top <- 1L } else return(invisible(NULL))
       next
     }
-    if (text == "c" && is.null(preview)) return(paste0(":cd ", directory))
+    if (text == "c" && is.null(preview)) return(paste0(.command_prefix(config), "cd ", directory))
     if (text == "s") {
       chosen <- if (is.null(preview)) entries$path[[cursor]] else preview_path
-      if (!dir.exists(chosen) && grepl("\\.[Rr]$", chosen)) return(paste0(":source ", chosen))
-      status <- "Select an R script to stage :source."
+      if (!dir.exists(chosen) && grepl("\\.[Rr]$", chosen)) return(paste0(.command_prefix(config), "source ", chosen))
+      status <- .command_text("Select an R script to stage :source.", .command_prefix(config))
       next
     }
     if (text == "/" && is.null(preview)) { searching <- TRUE; query <- ""; next }
@@ -350,6 +351,7 @@
             "sidebar dimensions must be positive" = .is_count(width, 1L) && .is_count(height, 1L))
   n <- length(groups)
   if (!n) return(list(lines = rep("", height), actions = rep("", height)))
+  prefix <- .command_prefix(config)
   available <- max(0L, height - n - 1L)
   budgets <- rep(available %/% n, n)
   if (available %% n) budgets[seq_len(available %% n)] <- budgets[seq_len(available %% n)] + 1L
@@ -364,8 +366,19 @@
     commands <- attr(groups[[i]], "commands", exact = TRUE)
     hints <- attr(groups[[i]], "hints", exact = TRUE)
     if (is.null(commands)) commands <- rep("", length(content))
+    # Stored sidebar data can predate a preference change. Only command
+    # markers are replaced; object names, paths and other arguments stay literal.
+    commands <- sub("^[/:;,@$](?=[A-Za-z])", prefix, commands, perl = TRUE)
+    if (!is.null(names(hints)))
+      names(hints) <- sub("^[/:;,@$](?=[A-Za-z])", prefix, names(hints), perl = TRUE)
+    if (identical(names(groups)[[i]], "WORKSPACE")) {
+      more <- commands == paste0(prefix, "objects") &
+        grepl("^\\+[0-9]+ more \\([/:;,@$]objects\\)$", content)
+      content[more] <- sub("\\([/:;,@$]objects\\)$", paste0("(", prefix, "objects)"), content[more])
+    }
     has_hints <- length(hints) > 0L && length(content) > 0L
-    primary <- switch(names(groups)[[i]], WORKSPACE = ":objects", PACKAGES = ":packages", FILES = ":files", ":help")
+    primary <- .command_text(switch(names(groups)[[i]], WORKSPACE = ":objects", PACKAGES = ":packages", FILES = ":files", ":help"),
+      prefix)
     count <- length(content) - as.integer(has_hints)
     budget <- max(0L, budgets[[i]] - as.integer(has_hints))
     selected <- seq_len(min(count, budget))
@@ -404,6 +417,6 @@
       event$y < 1L || event$y > length(frame$sidebar_actions)) return(NULL)
   out <- frame$sidebar_actions[[event$y]]
   if (!.is_text(out)) return(NULL)
-  stopifnot("sidebar actions must stage colon commands" = startsWith(out, ":"))
+  stopifnot("sidebar actions must stage console commands" = .is_command_input(out))
   out
 }

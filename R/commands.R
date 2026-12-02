@@ -23,7 +23,7 @@
     c("pwd", ":pwd", "pw", "Files", "Show the current working directory.", ":pwd"),
     c("git", ":git", "g", "Files", "Show tracked-file Git status for the current directory.", ":git"),
     c("shell", ":shell COMMAND", "sh", "Files", "Run a system shell command without an R string; preserve shell quotes, pipes and redirects.", ":shell "),
-    c("history", ":history [TEXT]", "hi", "History and errors", "Browse submitted R expressions and colon commands; optionally filter literal text.", ":history "),
+    c("history", ":history [TEXT]", "hi", "History and errors", "Browse submitted R expressions and console commands; optionally filter literal text.", ":history "),
     c("recall", ":recall NUMBER", "re", "History and errors", "Place a numbered history entry in the input for editing and approval.", ":recall "),
     c("trace", ":trace", "tr", "History and errors", "Show the most recent error's captured call trace.", ":trace"),
     c("explain", ":explain [copy] [minimal]", "e", "History and errors", "Show an AI explanation link, or copy its prompt; minimal omits source and call trace.", ":explain "),
@@ -33,6 +33,7 @@
     c("status", ":status [FIELD ...]", "s", "Appearance", "Select status fields with Space, then Enter; explicit fields or none are also accepted.", ":status "),
     c("clear", ":clear", "cl", "Appearance", "Clear the retained transcript or terminal display.", ":clear"),
     c("pipe", ":pipe [|> | %>%]", "pi", "Preferences", "Choose with Enter and remember the operator inserted by the pipe shortcut.", ":pipe "),
+    c("prefix", ":prefix [CHARACTER]", "pr", "Preferences", "Choose and save the command prefix used by menus and hints; all supported prefixes remain accepted.", ":prefix "),
     c("bind", ":bind [ACTION [KEY ...]]", "b", "Preferences", "Choose an action to stage its remapping command; explicit keys save it, and reset restores defaults.", ":bind "),
     c("unbind", ":unbind [ACTION]", "u", "Preferences", "Choose an action with Enter to disable its shortcuts and save the preference.", ":unbind "),
     c("mouse", ":mouse [on|off]", "m", "Preferences", "Choose and remember mouse clicks, dragging, copying, pasting and scrolling.", ":mouse "),
@@ -57,16 +58,21 @@
 
 #' Combine Built-In and User-Defined Command Metadata
 #' @param commands_file Custom registry path, or NULL for session-only commands.
+#' @param command_prefix Preferred prefix for command syntax and insertion text.
 #' @return The shared command reference, without loading user functions.
 #' @noRd
-.command_catalog <- function(commands_file = repl_commands_file()) {
+.command_catalog <- function(commands_file = repl_commands_file(), command_prefix = ":") {
   stopifnot("commands_file must be NULL or a nonempty path" =
               is.null(commands_file) || .is_text(commands_file))
-  out <- rbind(.builtin_command_catalog(), .custom_command_catalog(commands_file))
+  command_prefix <- .normalize_command_prefix(command_prefix)
+  builtin <- .builtin_command_catalog()
+  fields <- c("command", "description", "insert")
+  builtin[fields] <- lapply(builtin[fields], .command_text, command_prefix = command_prefix)
+  out <- rbind(builtin, .custom_command_catalog(commands_file, command_prefix))
   rownames(out) <- NULL
   stopifnot("combined command names must be unique" = !anyDuplicated(out$id),
             "combined command records must be complete" = !anyNA(out) &&
-              all(startsWith(out$insert, ":")))
+              all(startsWith(out$insert, command_prefix)))
   out
 }
 
@@ -77,9 +83,11 @@
 #' @noRd
 .command_parse <- function(text, commands_file = repl_commands_file()) {
   stopifnot("text must be a nonempty command" = .is_text(text))
-  match <- regexec("^[[:blank:]]*:([[:alpha:]][[:alnum:]_-]*)(?:[[:blank:]]+([\\s\\S]*))?$", text, perl = TRUE)
-  parts <- regmatches(text, match)[[1L]]
-  stopifnot("use a colon followed by a command name" = length(parts) >= 2L)
+  stopifnot("use a supported prefix followed by a command name" = .is_command_input(text))
+  input <- paste0(":", substring(trimws(text, which = "left"), 2L))
+  match <- regexec("^:([[:alpha:]][[:alnum:]_-]*)(?:[[:blank:]]+([\\s\\S]*))?$", input, perl = TRUE)
+  parts <- regmatches(input, match)[[1L]]
+  stopifnot("use a supported prefix followed by a command name" = length(parts) >= 2L)
   name <- tolower(parts[[2L]])
   registry <- .builtin_command_catalog()
   index <- match(name, registry$id)

@@ -90,7 +90,7 @@
       !"pair_match" %in% names(config$theme$colors) || !nzchar(config$theme$colors[["pair_match"]]) ||
       !nzchar(source)) return(empty)
   index <- .screen_cached(config$highlight_cache, "matching_pairs", source, {
-    out <- if (startsWith(trimws(source, which = "left"), ":"))
+    out <- if (.is_command_input(source))
       list(pairs = matrix(integer(), ncol = 4L), lookup = integer(nchar(source))) else
       .r_matching_pairs(source)
     boundaries <- c(0L, cumsum(nchar(state$chars, type = "chars")))

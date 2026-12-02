@@ -1,6 +1,6 @@
 Package: prismrepl
 Title: Snappy and Rich Terminal Console
-Version: 0.6.5
+Version: 0.6.8
 Authors@R: person("Alek", "Rutkowski", email = "alek.rutkowski@gmail.com",
     role = c("aut", "cre", "cph"))
 Description: Provides an opt-in interactive console with multiline editing,

@@ -136,6 +136,7 @@
             "config must be a console configuration" = inherits(config, "prismrepl_config"),
             "inventory must be NULL or a data frame" = is.null(inventory) || is.data.frame(inventory))
   if (!isTRUE(config$sidebar)) return(list())
+  prefix <- .command_prefix(config)
   objects <- if (is.null(inventory)) workspace_objects(envir, all.names = FALSE,
     sizes = "memory" %in% config$status) else inventory
   object_lines <- if (!nrow(objects)) "No workspace objects" else {
@@ -147,27 +148,27 @@
         paste0(" ~", format(structure(objects$bytes[i], class = "object_size"), units = "auto")) else ""
       paste0(objects$name[i], "  ", detail, size)
     }, character(1L))
-    c(labels, if (nrow(objects) > length(idx)) paste0("+", nrow(objects) - length(idx), " more (:objects)"))
+    c(labels, if (nrow(objects) > length(idx)) paste0("+", nrow(objects) - length(idx), " more (", prefix, "objects)"))
   }
   packages <- sub("^package:", "", search()[startsWith(search(), "package:")])
-  object_commands <- c(paste0(":view ", vapply(utils::head(objects$name, 16L), .completion_name, character(1L))),
-    if (nrow(objects) > 16L) ":objects")
+  object_commands <- c(paste0(prefix, "view ", vapply(utils::head(objects$name, 16L), .completion_name, character(1L))),
+    if (nrow(objects) > 16L) paste0(prefix, "objects"))
   if (!nrow(objects)) object_commands <- ""
   memory_line <- if ("process_memory" %in% config$status) .process_memory_label(
     if (is.null(process_memory)) .process_memory() else process_memory) else character()
-  workspace <- c(memory_line, object_lines, ":objects inspect  :rm select")
-  attr(workspace, "commands") <- c(rep("", length(memory_line)), object_commands, ":objects")
-  attr(workspace, "hints") <- c(":objects" = "inspect", ":rm" = "select")
-  package_lines <- c(packages, ":packages list  :detach select")
-  attr(package_lines, "commands") <- c(paste0(":docs ", packages), ":packages")
-  attr(package_lines, "hints") <- c(":packages" = "list", ":detach" = "select")
+  workspace <- c(memory_line, object_lines, .command_text(":objects inspect  :rm select", prefix))
+  attr(workspace, "commands") <- c(rep("", length(memory_line)), object_commands, paste0(prefix, "objects"))
+  attr(workspace, "hints") <- stats::setNames(c("inspect", "select"), paste0(prefix, c("objects", "rm")))
+  package_lines <- c(packages, .command_text(":packages list  :detach select", prefix))
+  attr(package_lines, "commands") <- c(paste0(prefix, "docs ", packages), paste0(prefix, "packages"))
+  attr(package_lines, "hints") <- stats::setNames(c("list", "select"), paste0(prefix, c("packages", "detach")))
   files <- tryCatch(.file_entries(getwd(), limit = 50L), error = function(e) NULL)
   file_lines <- if (is.null(files)) "Directory unavailable" else
     paste0(files$name, ifelse(files$directory, "/", ""))
-  file_commands <- if (is.null(files)) "" else paste0(ifelse(files$directory, ":cd ", ":files "), files$path)
-  file_lines <- c(file_lines, ":files browse")
-  attr(file_lines, "commands") <- c(file_commands, ":files")
-  attr(file_lines, "hints") <- c(":files" = "browse")
+  file_commands <- if (is.null(files)) "" else paste0(prefix, ifelse(files$directory, "cd ", "files "), files$path)
+  file_lines <- c(file_lines, paste0(prefix, "files browse"))
+  attr(file_lines, "commands") <- c(file_commands, paste0(prefix, "files"))
+  attr(file_lines, "hints") <- stats::setNames("browse", paste0(prefix, "files"))
   out <- list(WORKSPACE = workspace, PACKAGES = package_lines, FILES = file_lines)
   stopifnot("sidebar groups must be named character vectors" = is.list(out) &&
               !is.null(names(out)) && all(vapply(out, is.character, logical(1L))))

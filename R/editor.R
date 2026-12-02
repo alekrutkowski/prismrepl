@@ -31,9 +31,11 @@ keymap <- function(config = repl_config()) {
 #' @param cursor Cursor position as a zero-based Unicode code-point offset.
 #' @param envir Environment used to find visible names.
 #' @param limit Maximum number of candidates.
-#' @param commands_file Custom registry path used for colon-command completion,
+#' @param commands_file Custom registry path used for console-command completion,
 #'   or NULL for session-only custom commands. Functions are not invoked or
-#'   deserialized for name completion.
+#'   deserialized for name completion. Every prefix from
+#'   [repl_command_prefixes()] is accepted, and completion retains the prefix
+#'   typed in the input.
 #' @return A list containing `start` and `end`, the zero-based code-point offsets
 #'   delimiting the replacement span, and a character vector `candidates`.
 #' @export
@@ -556,7 +558,7 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
         state <- .editor_replace_checked(state, config, text = paste0(" ", config$pipe, " "))
       } else if (action %in% c("submit", "newline")) {
         text <- paste0(state$chars, collapse = "")
-        if (identical(action, "submit") && (startsWith(trimws(text), ":") ||
+        if (identical(action, "submit") && (.is_command_input(text) ||
                               !identical(parse_status(text), "incomplete"))) {
           state$action <- "submit"
         } else {
@@ -722,7 +724,8 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
   })
   extra <- if (max_extra) utils::head(extras, max_extra) else character()
   if (length(extras) > max_extra && max_extra > 0L)
-    extra[[max_extra]] <- paste0("More shortcuts: keymap() or :keys. ",
+    extra[[max_extra]] <- paste0(.command_text("More shortcuts: keymap() or :keys. ",
+      .command_prefix(config)),
       .editor_key_label(config, "escape", "Escape"), " closes this panel.")
   extra <- vapply(extra, function(text) .editor_slice(.editor_graphemes(
                     gsub("[\r\n]", " ", .safe_text(text))), max(1L, width - 1L))$text,
@@ -733,7 +736,7 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
     c("run", "newline", "complete", "function help", "shortcuts", "commands"),
     c(.editor_key_label(config, "submit", "Enter"), .editor_key_label(config, "newline", "Ctrl+J"),
       .editor_key_label(config, "complete", "Tab"), .editor_key_label(config, "function_help", "F1"),
-      .editor_key_label(config, "help", "F2"), ":help")),
+      .editor_key_label(config, "help", "F2"), .command_text(":help", .command_prefix(config)))),
     config, max(1L, width - 1L)) else character()
   result <- list(lines = c(vapply(rendered, `[[`, character(1), "text"), extra, footer),
                  cursor_row = line$row - first,
@@ -915,10 +918,11 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
       length(.editor_graphemes(prefix)), config, positions = geometry$safe_positions)
   }, character(1))
   extras <- if (extra_count) .screen_cached(config$highlight_cache, "editor_overlays",
-    list(state$overlay, extra_count, width), {
+    list(state$overlay, extra_count, width, .command_prefix(config)), {
       text <- utils::head(state$overlay, extra_count)
       if (length(state$overlay) > extra_count)
-        text[[extra_count]] <- "More: :keys. Use the escape shortcut to close."
+        text[[extra_count]] <- .command_text("More: :keys. Use the escape shortcut to close.",
+          .command_prefix(config))
       vapply(gsub("[\r\n]", " ", .safe_text(text)), .screen_fit, character(1), width = max(1L, width - 1L))
     }) else character()
   row <- visible[[current - first + 1L]]
