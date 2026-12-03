@@ -58,6 +58,13 @@ follows the entered order and stops at the first error; earlier successful
 attachments remain. Detachment retains loaded namespaces and protects core
 packages.
 
+`:install PACKAGE ...` installs repository packages as before. `:install PATH`
+installs one local archive using R's installer and preserves unquoted spaces.
+The optional `prismr` launcher now delegates the selected startup profile and
+schedules Prism at the ordinary R prompt. See the README for migration steps;
+copy the new startup script, install the optional `later` package, and update
+the shell definition. Ordinary calls to `repl()` do not require `later`.
+
 Custom commands are ordinary R functions registered with
 `repl_add_command()`. Definitions persist in a separate `commands.rds` file
 and appear in help, Tab completion and the `:commands` (`:co`) palette.
@@ -71,19 +78,17 @@ function environments, separate registries and session-only definitions.
 
 ## Select and install the package archive
 
-For version 0.6.8, the R source-package asset is exactly
-**`prismrepl_0.6.8.tar.gz`**. It is produced by `R CMD build` and is the
-artifact used for source installation, final package checks and CRAN submission.
-Its filename has no platform or architecture suffix. The delivered source archive
-is unchanged by the local check tools. Its SHA-256 is:
-
-```text
-2022bbd70b55e0e539d6900d433fef0d339aecd38a3db5f13d7f537d37cdb9bc
-```
+For version 0.6.10, the final CRAN submission asset must be produced with
+`R CMD build prismrepl`. The downloadable `prismrepl_0.6.10.tar.gz` is a
+source-format archive built from the verified 0.6.9 checkout, including the
+new R source, tests and installed launcher script. It has not been built by R or subjected to a fresh R CMD check.
+It is provided for local installation/testing. Rebuild from the repository ZIP
+before submission. See [VALIDATION.md](VALIDATION.md) for completed static checks
+and the scope of the remaining checks.
 
 | Release item                            | Intended use                                                     |
 | --------------------------------------- | ---------------------------------------------------------------- |
-| `prismrepl_0.6.8.tar.gz`                | Install from source; check and submit this built archive to CRAN |
+| `prismrepl_0.6.10.tar.gz`                | Install from source for testing; use an R-built archive for CRAN |
 | Platform binary and its `.manifest`     | Install on the matching operating system, CPU and R series       |
 | Repository ZIP or GitHub source archive | Obtain a source checkout for development and `R CMD build`       |
 | `prismrepl-fix-check-flags.R`           | Set up recognition of the selected R build's inherited flag once |
@@ -96,7 +101,7 @@ or newer with the matching R development tools and a C compiler, then run:
 
 ```r
 install.packages(c("cli", "processx", "rlang", "stringi", "utf8"))
-install.packages("prismrepl_0.6.8.tar.gz", repos = NULL, type = "source")
+install.packages("prismrepl_0.6.10.tar.gz", repos = NULL, type = "source")
 prismrepl::repl()
 ```
 
@@ -124,7 +129,7 @@ If R requests the optional Inconsolata font but its LaTeX files are absent,
 the following complete check uses the standard fonts instead:
 
 ```sh
-R_RD4PDF=times,hyper /usr/bin/R CMD check --as-cran /mnt/c/Users/alek/Downloads/prismrepl_0.6.8.tar.gz
+R_RD4PDF=times,hyper /usr/bin/R CMD check --as-cran /mnt/c/Users/alek/Downloads/prismrepl_0.6.10.tar.gz
 ```
 
 The one-time compiler-flag setup is described below. Change the paths to
@@ -168,7 +173,7 @@ Windows C: drive:
 
 ```sh
 /usr/bin/Rscript --no-init-file --no-site-file /mnt/c/Users/alek/Downloads/prismrepl-fix-check-flags.R --apply
-/usr/bin/R CMD check --as-cran /mnt/c/Users/alek/Downloads/prismrepl_0.6.8.tar.gz
+/usr/bin/R CMD check --as-cran /mnt/c/Users/alek/Downloads/prismrepl_0.6.10.tar.gz
 ```
 
 After successful setup, use your usual `R CMD check --as-cran` command for
@@ -234,13 +239,13 @@ It includes its helpers and requires the normal `processx` dependency.
 On Ubuntu or WSL2:
 
 ```sh
-/usr/bin/Rscript --no-init-file --no-site-file /mnt/c/Users/alek/Downloads/prismrepl-check.R /mnt/c/Users/alek/Downloads/prismrepl_0.6.8.tar.gz
+/usr/bin/Rscript --no-init-file --no-site-file /mnt/c/Users/alek/Downloads/prismrepl-check.R /mnt/c/Users/alek/Downloads/prismrepl_0.6.10.tar.gz
 ```
 
 On Windows, this example explicitly selects R 4.5.0 in PowerShell:
 
 ```powershell
-& "C:\Program Files\R\R-4.5.0\bin\Rscript.exe" --no-init-file --no-site-file "C:\Users\alek\Downloads\prismrepl-check.R" "C:\Users\alek\Downloads\prismrepl_0.6.8.tar.gz"
+& "C:\Program Files\R\R-4.5.0\bin\Rscript.exe" --no-init-file --no-site-file "C:\Users\alek\Downloads\prismrepl-check.R" "C:\Users\alek\Downloads\prismrepl_0.6.10.tar.gz"
 ```
 
 Choose the executable for the R version you intend to check. An optional
@@ -333,28 +338,28 @@ or check out the repository, make the intended source changes, and run
 `R CMD build`. The package builder applies `.Rbuildignore`, prepares the
 sources and adds build metadata.
 
-The supplied source archive is already built and can be checked directly
-with `R CMD check --as-cran`. Apply the one-time inherited-flag setup first
-when the selected R build requires it. Rebuild only when preparing an archive
-from an intended source change. A new build has its own timestamp and checksum.
+The supplied source-format archive has not been processed by R. Build the
+package from the repository ZIP using the commands below, then check the exact
+R-built archive. Apply the one-time inherited-flag setup first when the
+selected R build requires it. A new build has its own timestamp and checksum.
 
 The commands below assume the checkout directory is named `prismrepl` and
-its `DESCRIPTION` has `Version: 0.6.8`. Run them from the checkout's parent
+its `DESCRIPTION` has `Version: 0.6.10`. Run them from the checkout's parent
 directory, using the current R release or R-patched. Replace the directory
 name if your checkout has another name:
 
 ```sh
 R CMD build prismrepl
-python3 prismrepl/tools/check-source-archive.py prismrepl_0.6.8.tar.gz --description prismrepl/DESCRIPTION
-R CMD check --as-cran prismrepl_0.6.8.tar.gz
+python3 prismrepl/tools/check-source-archive.py prismrepl_0.6.10.tar.gz --description prismrepl/DESCRIPTION
+R CMD check --as-cran prismrepl_0.6.10.tar.gz
 ```
 
 The corresponding PowerShell commands use R's executable explicitly:
 
 ```powershell
 R.exe CMD build prismrepl
-py -3 .\prismrepl\tools\check-source-archive.py .\prismrepl_0.6.8.tar.gz --description .\prismrepl\DESCRIPTION
-R.exe CMD check --as-cran .\prismrepl_0.6.8.tar.gz
+py -3 .\prismrepl\tools\check-source-archive.py .\prismrepl_0.6.10.tar.gz --description .\prismrepl\DESCRIPTION
+R.exe CMD check --as-cran .\prismrepl_0.6.10.tar.gz
 ```
 
 Continue only after each command succeeds. The archive gate verifies a
@@ -371,7 +376,7 @@ every error, warning and note before submission. The final
 check includes the manual; `--no-manual` is useful for a preliminary local
 check when TeX is unavailable, but does not replace that final check.
 
-Upload the **same unchanged `prismrepl_0.6.8.tar.gz` file** whose check log
+Upload the **same unchanged `prismrepl_0.6.10.tar.gz` file** whose check log
 and checksum you reviewed. If source code, tests, documentation, `DESCRIPTION`
 or build rules change, repeat the build, archive gate and check, then use the
 new archive and checksum. Keep the repository ZIP for GitHub and development.

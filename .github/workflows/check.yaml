@@ -89,6 +89,7 @@ jobs:
           python3 tools/pty-commands.py
           python3 tools/pty-custom-commands.py
           python3 tools/pty-command-prefix.py
+          python3 tools/pty-launch.py
           python3 tools/pty-shell.py
           python3 tools/pty-options.py
           python3 tools/pty-docs.py
@@ -109,6 +110,7 @@ jobs:
           Rscript tools/test-cran-worker.R
           if ($LASTEXITCODE -ne 0) { throw 'Completion worker verification failed' }
           ./tools/windows-console-smoke.ps1
+          ./tools/windows-launch-smoke.ps1
       - name: Native parser sanitizers
         if: matrix.os == 'ubuntu-24.04' && matrix.r == 'release'
         env:

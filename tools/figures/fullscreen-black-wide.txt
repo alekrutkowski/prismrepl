@@ -1,4 +1,4 @@
- PRISM REPL  0.6.8                                                                                                           ERROR 
+ PRISM REPL  0.6.7                                                                                                           ERROR 
  SESSION  live ───────────────────────────────────────────────────────────────────────────────│ SESSION INFO ──────────────────────
  r> inspect_flowers(flowers)                                                                  │ WORKSPACE                          
    Sepal.Length Sepal.Width Petal.Length Petal.Width Species                                  │  R RAM: 109.5 MiB                  

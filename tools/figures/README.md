@@ -3,8 +3,9 @@
 These images rasterize the actual ANSI output and grapheme cell widths returned
 by `prismrepl`'s fullscreen, palette, documentation, function-editor and object-explorer compositors. They are reproducible developer figures,
 not screenshots of Windows Terminal or another operating system.
-They use prismrepl 0.6.8 sources and its installed native backend with R 4.6.2
-on Linux; each JSON capture records the package and R versions.
+They use prismrepl 0.6.7 sources and its installed native backend with R 4.6.2
+on Linux; each JSON capture records the package and R versions. These are
+retained illustrative frames; they were not regenerated for this release.
 
 The example evaluates R code in a real session environment. It prints three rows
 of an iris data frame, emits a message and a warning, and raises an error through

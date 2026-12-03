@@ -329,3 +329,91 @@ test_that("semantic transcript retention cannot revive discarded lines", {
   expect_null(screen$entries[[1L]]$link)
   expect_identical(screen_plain(.screen_transcript(screen, config, 80L)), c("retained one", "retained two"))
 })
+
+test_that("retained command hints follow every prefix without rewriting ordinary text", {
+  config <- repl_config(theme = "black", color = FALSE, settings_file = NULL,
+    commands_file = NULL, command_prefix = ":")
+  config$sidebar <- FALSE
+  screen <- screen_state(max_lines = 20L)
+  screen$active <- TRUE
+  config$output_hook <- function(lines, role) screen_append(screen, lines, role, ansi = TRUE)
+  hint <- ":help commands  :keys shortcuts  :quit return to R"
+  .emit(c("prismrepl test", hint), "heading", config, command_hint = TRUE)
+  # The identical words, even with the identical theme role, are not a live
+  # hint unless the package explicitly marked them as such.
+  .emit(hint, "output", config)
+  .emit(hint, "heading", config)
+  input <- "r> :prefix /"
+  attr(input, "prism_source") <- list(text = ":prefix /", prefixes = "r> ")
+  screen_append(screen, input, "input", ansi = TRUE)
+  retained <- screen$entries
+  expect_true(retained[[1L]]$command_hint)
+  expect_false(retained[[2L]]$command_hint)
+  expect_false(retained[[3L]]$command_hint)
+  expect_false(retained[[4L]]$command_hint)
+  expect_identical(retained[[1L]]$lines, c("prismrepl test", hint))
+
+  renderer <- screen_test_renderer()
+  editor <- list(lines = "r> ", cursor_row = 0L, cursor_column = 3L)
+  invisible(lapply(c(unname(repl_command_prefixes()), ":"), function(prefix) {
+    config$command_prefix <- prefix
+    expected_hint <- paste0(prefix, "help commands  ", prefix, "keys shortcuts  ",
+      prefix, "quit return to R")
+    expected <- c("prismrepl test", expected_hint, hint, hint, "r> :prefix /")
+    # Do not invalidate the cache manually: the prefix itself is a cache key.
+    expect_identical(screen_plain(.screen_transcript(screen, config, 100L)), expected)
+    expect_identical(screen_plain(.screen_viewport(screen, config, 100L, 20L)$rows), expected)
+    expect_identical(screen_plain(.screen_entry_block(retained[[1L]], 2L, 2L,
+      config, 100L)), expected_hint)
+    frame <- renderer$render(screen, editor, config, c(width = 132L, height = 30L))
+    expect_true(any(grepl(expected_hint, screen_plain(frame$lines), fixed = TRUE)))
+    expect_identical(screen$entries, retained)
+  }))
+})
+
+test_that("live command hints retain their canonical text through transcript limits", {
+  config <- repl_config(theme = "black", color = FALSE, settings_file = NULL,
+    commands_file = NULL, command_prefix = "/")
+  hint <- ":help commands  :keys shortcuts  :quit return to R"
+  expected <- "/help commands  /keys shortcuts  /quit return to R"
+  # Without a hook, inline and basic output use the selected prefix now.
+  expect_identical(capture.output(.emit(hint, "heading", config, command_hint = TRUE)), expected)
+  screen <- screen_state(max_lines = 1L)
+  config$output_hook <- function(lines, role) screen_append(screen, lines, role, ansi = TRUE)
+  .emit(c("discarded title", hint), "heading", config, command_hint = TRUE)
+  expect_identical(screen$entries[[1L]]$lines, hint)
+  expect_identical(screen_plain(.screen_transcript(screen, config, 100L)), expected)
+  config$command_prefix <- "$"
+  expect_identical(screen_plain(.screen_transcript(screen, config, 100L)),
+    "$help commands  $keys shortcuts  $quit return to R")
+  expect_length(screen$entries[[1L]]$lines, 1L)
+
+  # Also exercise trimming the start of an older retained hint entry.
+  screen <- screen_state(max_lines = 3L)
+  .emit(c("discarded title", hint), "heading", config, command_hint = TRUE)
+  screen_append(screen, c("first output", "second output"))
+  config$command_prefix <- "/"
+  expect_identical(screen_plain(.screen_transcript(screen, config, 100L)),
+    c(expected, "first output", "second output"))
+})
+
+test_that("the AI copy hint follows the prefix without changing the original error", {
+  config <- repl_config(theme = "black", color = FALSE, settings_file = NULL,
+    commands_file = NULL, command_prefix = "/", ai_provider = "gemini",
+    hyperlinks = FALSE, width = 100L)
+  screen <- screen_state(max_lines = 100L)
+  config$output_hook <- function(lines, role) screen_append(screen, lines, role, ansi = TRUE)
+  original <- "literal :help in the error message"
+  .show_error(list(error = simpleError(original)), config)
+  retained <- screen$entries
+  expect_true(tail(retained, 1L)[[1L]]$command_hint)
+  before <- screen_plain(.screen_transcript(screen, config, 100L))
+  expect_true(any(grepl(original, before, fixed = TRUE)))
+  expect_true(any(grepl("/explain copy", before, fixed = TRUE)))
+  config$command_prefix <- ";"
+  after <- screen_plain(.screen_transcript(screen, config, 100L))
+  expect_true(any(grepl(original, after, fixed = TRUE)))
+  expect_true(any(grepl(";explain copy", after, fixed = TRUE)))
+  expect_false(any(grepl("/explain copy", after, fixed = TRUE)))
+  expect_identical(screen$entries, retained)
+})

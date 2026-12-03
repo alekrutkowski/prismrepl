@@ -1,0 +1,102 @@
+# Explicit launcher integration on a real Windows ConPTY. No network access.
+[CmdletBinding()]
+param([string] $Rterm = '', [int] $TimeoutSeconds = 45)
+$ErrorActionPreference = 'Stop'
+if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
+    throw 'Windows ConPTY is required.'
+}
+$root = Split-Path -Parent $PSScriptRoot
+$directory = Join-Path ([IO.Path]::GetTempPath()) ('prism-launch-' + [Guid]::NewGuid())
+$session = $null
+$esc = [char]27
+$oldEnvironment = @{}
+$settings = @{
+    TERM = 'xterm-256color'; COLORTERM = 'truecolor'; NO_COLOR = $null
+    R_PROFILE_USER = (Join-Path $root 'inst/launch/prismr.R')
+    PRISMREPL_PREVIOUS_PROFILE = $null; R_DEFAULT_PACKAGES = $null; R_TESTS = $null
+    PRISMREPL_CONFIG_FILE = (Join-Path $directory 'preferences.dcf')
+    PRISMREPL_COMMANDS_FILE = (Join-Path $directory 'commands.rds')
+}
+function Plain([string] $text) {
+    $text = [regex]::Replace($text, '\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)', '')
+    return [regex]::Replace($text, '\x1b\[[0-?]*[ -/]*[@-~]', '')
+}
+function Wait-Text([string] $marker, [int] $After = 0, [switch] $Raw) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        $text = $session.Snapshot()
+        $text = $text.Substring([Math]::Min($After, $text.Length))
+        if (-not $Raw) { $text = Plain $text }
+        if ($text.Contains($marker)) { return }
+        if ($session.HasExited) { break }
+        Start-Sleep -Milliseconds 50
+    }
+    throw "Missing '$marker' in launcher output: $(Plain $session.Snapshot())"
+}
+function Send-Prism([string] $text) {
+    $session.Send("$esc[200~" + $text + "$esc[201~")
+    Start-Sleep -Milliseconds 100
+    $session.Send("`r")
+}
+try {
+    New-Item -ItemType Directory -Path $directory | Out-Null
+    $rscript = (Get-Command Rscript.exe -ErrorAction Stop).Source
+    if (-not $Rterm) {
+        $cmd = Get-Command Rterm.exe -ErrorAction SilentlyContinue
+        if ($cmd) { $Rterm = $cmd.Source }
+        else { $Rterm = (& $rscript --vanilla -e 'cat(file.path(R.home("bin"), "Rterm.exe"))').Trim() }
+    }
+    $Rterm = (Resolve-Path -LiteralPath $Rterm).Path
+    if (-not ('PrismRepl.Tests.ConptyHost' -as [type])) {
+        Add-Type -Path (Join-Path $PSScriptRoot 'native/ConptyHost.cs')
+    }
+    Set-Content -LiteralPath (Join-Path $directory '.Rprofile') -Encoding ascii -Value @(
+        'profile_probe <- 21L',
+        '.First <- function() assign("first_probe", 100L, envir=globalenv())'
+    )
+    Push-Location $directory
+    try {
+        $fixture = Join-Path $directory 'fixture.R'
+        Set-Content -LiteralPath $fixture -Encoding ascii -Value @(
+            'restored_probe <- 22L',
+            '.First <- function() assign("first_probe", 23L, envir=globalenv())',
+            'save(restored_probe, .First, file=".RData")'
+        )
+        & $rscript --vanilla $fixture
+        if ($LASTEXITCODE -ne 0) { throw 'Workspace fixture creation failed.' }
+    } finally { Pop-Location }
+    foreach ($name in $settings.Keys) {
+        $oldEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
+        [Environment]::SetEnvironmentVariable($name, $settings[$name], 'Process')
+    }
+    foreach ($restore in @($true, $false)) {
+        $arguments = '--quiet --no-save --no-environ --no-site-file'
+        if (-not $restore) { $arguments += ' --no-restore' }
+        $session = [PrismRepl.Tests.ConptyHost]::new($Rterm, $arguments, $directory, 120, 30)
+        Wait-Text 'r> '
+        Start-Sleep -Milliseconds 150
+        $offset = $session.Snapshot().Length
+        Send-Prism 'cat(paste("LAUNCH", profile_probe, get0("restored_probe", ifnotfound=0L), first_probe, is.function(install.packages), is.function(lm), sep="_"), "\n")'
+        $expected = if ($restore) { 'LAUNCH_21_22_23_TRUE_TRUE' } else { 'LAUNCH_21_0_100_TRUE_TRUE' }
+        Wait-Text $expected $offset
+        Start-Sleep -Milliseconds 150
+        $offset = $session.Snapshot().Length
+        Send-Prism ':quit'
+        Wait-Text "$esc[?1049l" $offset -Raw
+        Start-Sleep -Milliseconds 150
+        $session.Send('cat(paste0("BASE_RETURN_", profile_probe, "\n")); q("no")' + "`r")
+        Wait-Text 'BASE_RETURN_21' $offset
+        if (-not $session.WaitForExit(10000) -or $session.ExitCode -ne 0) {
+            throw 'The ordinary R session did not exit successfully.'
+        }
+        Write-Output "PASS: deferred Windows startup, restored=$restore, ordinary R return."
+        $session.Dispose()
+        $session = $null
+    }
+} finally {
+    if ($session) { $session.Dispose() }
+    foreach ($name in $oldEnvironment.Keys) {
+        [Environment]::SetEnvironmentVariable($name, $oldEnvironment[$name], 'Process')
+    }
+    if (Test-Path -LiteralPath $directory) { Remove-Item -LiteralPath $directory -Recurse -Force }
+}

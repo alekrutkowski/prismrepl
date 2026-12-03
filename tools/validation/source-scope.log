@@ -1,7 +1,0 @@
-R implementation files: 41; unchanged apart from version labels.
-Native source/build files: 7; byte-identical.
-Test files: 54; byte-identical.
-Rd files: 31; byte-identical.
-NAMESPACE: byte-identical.
-Both Windows command-prefix regression files retained byte for byte.
-No runtime dependency added.

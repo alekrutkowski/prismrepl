@@ -63,8 +63,8 @@ repl <- function(envir = .GlobalEnv, config = repl_config(), mode = "auto") {
     .remember_initial_theme(cfg)
     state$config$theme_initial <- FALSE
   }
-  .emit(c("prismrepl 0.6.8", .command_text(":help commands  :keys shortcuts  :quit return to R",
-    .command_prefix(cfg))), "heading", cfg)
+  .emit(c("prismrepl 0.6.10", ":help commands  :keys shortcuts  :quit return to R"),
+    "heading", cfg, command_hint = TRUE)
   if (!native) .emit("Basic console mode. Editing is provided by the host R console.", "muted", cfg)
   repeat {
     if (!state$running) break
@@ -337,10 +337,12 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file(),
       .command_evaluate(call, state, envir)
     },
     install = {
-      usage(length(args) >= 1L, "use :install PACKAGE ... or :install --refresh")
+      usage(length(args) >= 1L, "use :install PACKAGE ... or :install ARCHIVE or :install --refresh")
       if (identical(args, "--refresh")) {
         index <- .cran_package_names(refresh = TRUE)
         .emit(.command_text(index$status, .command_prefix(cfg)), "message", cfg)
+      } else if (.install_path_input(parsed$raw)) {
+        .command_evaluate(.install_archive_call(args[[1L]]), state, envir, external = TRUE)
       } else {
         stopifnot("supply package names separated by spaces" = all(grepl("^[A-Za-z][A-Za-z0-9.]*$", args)))
         .command_evaluate(substitute(utils::install.packages(PACKAGES, repos = REPOS),

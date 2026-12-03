@@ -1,0 +1,15 @@
+test_binaries_and_installed_package_metadata_are_rejected (__main__.SourceArchiveTests.test_binaries_and_installed_package_metadata_are_rejected) ... ok
+test_built_source_passes_without_extracting_or_modifying_it (__main__.SourceArchiveTests.test_built_source_passes_without_extracting_or_modifying_it) ... ok
+test_command_line_exit_status_enforces_the_gate (__main__.SourceArchiveTests.test_command_line_exit_status_enforces_the_gate) ... ok
+test_duplicate_and_cross_platform_colliding_members_are_rejected (__main__.SourceArchiveTests.test_duplicate_and_cross_platform_colliding_members_are_rejected) ... ok
+test_duplicate_fields_and_invalid_build_dates_are_rejected (__main__.SourceArchiveTests.test_duplicate_fields_and_invalid_build_dates_are_rejected) ... ok
+test_hand_zipped_repository_without_packaged_timestamp_is_rejected (__main__.SourceArchiveTests.test_hand_zipped_repository_without_packaged_timestamp_is_rejected) ... ok
+test_links_devices_and_missing_required_source_are_rejected (__main__.SourceArchiveTests.test_links_devices_and_missing_required_source_are_rejected) ... ok
+test_repository_readme_and_tools_are_rejected (__main__.SourceArchiveTests.test_repository_readme_and_tools_are_rejected) ... ok
+test_stale_filename_and_description_metadata_are_rejected (__main__.SourceArchiveTests.test_stale_filename_and_description_metadata_are_rejected) ... ok
+test_traversal_windows_paths_and_normalized_aliases_are_rejected (__main__.SourceArchiveTests.test_traversal_windows_paths_and_normalized_aliases_are_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 1.515s
+
+OK

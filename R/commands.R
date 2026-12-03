@@ -15,7 +15,7 @@
     c("packages", ":packages", "p", "Packages", "List attached packages and loaded namespaces.", ":packages"),
     c("attach", ":attach PACKAGE ...", "a", "Packages", "Attach installed packages in order with library(); stop at the first error. Tab completes each package name.", ":attach "),
     c("detach", ":detach [PACKAGE ...]", "de", "Packages", "Detach named packages, or select a batch; retain namespaces.", ":detach "),
-    c("install", ":install PACKAGE ...", "i", "Packages", "Install packages from the configured repositories; Tab uses a cached CRAN index. --refresh refreshes that index.", ":install "),
+    c("install", ":install PACKAGE ... | ARCHIVE", "i", "Packages", "Install repository packages or one local package archive. Tab completes names or paths; --refresh refreshes the CRAN index.", ":install "),
     c("installgh", ":installgh USER/REPO", "ig", "Packages", "Install a GitHub package with remotes::install_github(); no quotes needed.", ":installgh "),
     c("files", ":files [PATH]", "f", "Files", "Browse directories and preview text files; stage a source command for an R script.", ":files "),
     c("source", ":source PATH", "so", "Files", "Run an R script in this workspace. Unquoted path spaces and single backslashes are preserved.", ":source "),
@@ -96,7 +96,8 @@
   cmd <- if (!is.null(custom)) custom$name else if (is.na(index)) name else registry$id[[index]]
   raw <- if (length(parts) >= 3L) parts[[3L]] else ""
   if (cmd != "shell") raw <- trimws(raw)
-  path_command <- cmd %in% c("source", "cd", "files")
+  path_command <- cmd %in% c("source", "cd", "files") ||
+    (cmd == "install" && .install_path_input(raw))
   args <- if (!is.null(custom)) .custom_command_arguments(raw, custom$parameters) else
     if (!nzchar(raw)) character() else if (cmd == "shell") raw else if (path_command) .command_path(raw) else
     scan(text = raw, what = character(), quiet = TRUE, quote = "\"'`", comment.char = "", allowEscapes = FALSE)

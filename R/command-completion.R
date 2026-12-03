@@ -350,12 +350,14 @@
 #' @param cursor Zero-based cursor.
 #' @param directories Only return directories.
 #' @param limit Maximum candidates.
+#' @param suffixes Optional regular expression for allowable file suffixes.
 #' @return A standard completion span.
 #' @noRd
-.complete_command_path <- function(before, offset, cursor, directories, limit) {
+.complete_command_path <- function(before, offset, cursor, directories, limit, suffixes = NULL) {
   stopifnot("input must be scalar text" = is.character(before) && length(before) == 1L && !is.na(before),
             "offset and cursor must be ordered" = .is_count(offset) && .is_count(cursor, offset),
-            "directories must be logical" = .is_flag(directories), "limit must be positive" = .is_count(limit, 1L))
+            "directories must be logical" = .is_flag(directories), "limit must be positive" = .is_count(limit, 1L),
+            "suffixes must be NULL or scalar text" = is.null(suffixes) || .is_text(suffixes))
   literal <- substr(before, offset + 1L, cursor)
   quote <- if (substr(literal, 1L, 1L) %in% c("'", '"', "`")) substr(literal, 1L, 1L) else ""
   path <- if (nzchar(quote)) substring(literal, 2L) else literal
@@ -372,7 +374,14 @@
     no.. = TRUE, full.names = FALSE), error = function(e) character())
   candidates <- candidates[startsWith(candidates, leaf)]
   isdir <- dir.exists(file.path(directory, candidates))
+  if (!is.null(suffixes)) {
+    keep <- isdir | grepl(suffixes, candidates, ignore.case = TRUE)
+    candidates <- candidates[keep]
+    isdir <- isdir[keep]
+  }
   if (directories) { candidates <- candidates[isdir]; isdir <- rep(TRUE, length(candidates)) }
+  if (!length(candidates))
+    return(list(start = as.integer(offset), end = as.integer(cursor), candidates = character()))
   order <- order(!isdir, tolower(candidates), candidates)
   candidates <- candidates[order]
   isdir <- isdir[order]
@@ -416,6 +425,11 @@
   if (command %in% c("source", "cd", "files"))
     return(.complete_command_path(before, offset, cursor, command == "cd", limit))
   args <- substr(before, offset + 1L, cursor)
+  if (command == "install" && .install_path_input(args, completing = TRUE)) {
+    suffixes <- if (.Platform$OS.type == "windows") "\\.(tar\\.gz|zip)$" else
+      if (startsWith(.Platform$pkgType, "mac.binary")) "\\.(tar\\.gz|tgz)$" else "\\.tar\\.gz$"
+    return(.complete_command_path(before, offset, cursor, FALSE, limit, suffixes = suffixes))
+  }
   found <- stringi::stri_locate_last_regex(args, "[^[:blank:]]+$")
   start <- if (is.na(found[[1L]])) cursor else offset + found[[1L]] - 1L
   token <- substr(before, start + 1L, cursor)

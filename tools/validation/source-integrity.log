@@ -1,0 +1,6 @@
+PASS: both 0.6.9 SHA256 checksums match
+PASS: prior tarball and ZIP package sources equal (138 files)
+PASS: new tarball contains 142 expected source files; exact byte comparison
+PASS: native sources and NAMESPACE unchanged
+PASS: 24 Python scripts and two workflow YAML files parse
+R CMD build, testthat, actual installation and terminal integration not executed.

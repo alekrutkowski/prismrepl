@@ -1,6 +1,6 @@
 # Prism REPL guide
 
-Version 0.6.8.
+Version 0.6.10.
 
 ## Capabilities at a glance
 
@@ -50,7 +50,7 @@ source archive:
 
 ```r
 install.packages(c("cli", "processx", "rlang", "stringi", "utf8"))
-install.packages("prismrepl_0.6.8.tar.gz", repos = NULL, type = "source")
+install.packages("prismrepl_0.6.10.tar.gz", repos = NULL, type = "source")
 prismrepl::repl()
 ```
 
@@ -73,81 +73,77 @@ Loading or attaching the package does not start the console or change your
 
 ### Launch Prism directly from a terminal
 
-You can create a custom terminal command, `prismr`, that starts R and
-automatically launches Prism. This leaves your regular R startup
-configuration unchanged, so you can still start a standard R session
-whenever you want.
+Create a `prismr` command to start R and open Prism **after R's normal
+startup**. The launcher runs only when requested. It uses the optional
+[`later`](https://later.r-lib.org/reference/later.html) package to schedule
+Prism at R's top-level prompt. Normal calls to `prismrepl::repl()` do not
+need `later`.
 
-The following instructions assume that `prismrepl` is installed in the R
-installation you will launch. Choose the [Bash instructions](#linux-including-wsl2)
-for Linux and WSL2, or the [PowerShell instructions](#windows-powershell) for
-Windows. When using WSL2, run the Bash setup inside your Linux distribution
-and install the package in that distribution's R library.
+**If you already use `prismr`, replace the old `start_prismrepl.R` file.**
+The old one-line profile (`prismrepl::repl()`) entered Prism too early, before
+R restored the workspace or attached its default packages. Installing this
+package alone does not overwrite your launcher or your profiles.
+
+#### Prepare the startup script (both platforms)
+
+Start ordinary R once, install the optional launcher dependency, and copy the
+new startup script from the installed package. The following code uses the
+Windows user-profile directory (the usual PowerShell `$HOME`) or the Unix home
+directory. Back up your existing script first if you customized it.
+
+```r
+install.packages("later")
+home <- if (.Platform$OS.type == "windows") Sys.getenv("USERPROFILE") else path.expand("~")
+stopifnot(nzchar(home), dir.exists(home))
+file.copy(
+  system.file("launch", "prismr.R", package = "prismrepl", mustWork = TRUE),
+  file.path(home, "start_prismrepl.R"),
+  overwrite = TRUE
+)
+```
+
+The automatic launcher needs `later` version 1.4.6 or newer. Install Prism
+and `later` in the same R installation you will launch. The script is also
+available as `inst/launch/prismr.R` in the GitHub source folder; you can copy
+it directly instead. WSL2 uses its own Linux home, R installation and shell
+configuration, independently of native Windows.
 
 #### Linux (including WSL2)
 
-These instructions assume that you use the Bash shell.
-
-**Step 1.** Create a small R startup script in your home directory.
-Run the following command in your terminal:
-
-```bash
-echo 'prismrepl::repl()' > "$HOME/start_prismrepl.R"
-```
-
-The resulting `start_prismrepl.R` file contains just one line:
-
-```r
-prismrepl::repl()
-```
-
-**Step 2.** Open your Bash configuration file in a text editor:
+Open `~/.bashrc` in a text editor, for example:
 
 ```bash
 nano ~/.bashrc
 ```
 
-Add the following line at the end of the file:
+Remove any older `alias prismr=...` line and add this Bash function:
 
 ```bash
-alias prismr='R_PROFILE_USER="$HOME/start_prismrepl.R" R'
+unalias prismr 2>/dev/null || true
+prismr() {
+    PRISMREPL_PREVIOUS_PROFILE="${R_PROFILE_USER-}" \
+    R_PROFILE_USER="$HOME/start_prismrepl.R" R "$@"
+}
 ```
 
-Save the file and close the editor (in Nano, press <kbd>Ctrl+O</kbd>, <kbd>Enter</kbd>,
-and then <kbd>Ctrl+X</kbd>).
-
-**Step 3.** Reload your Bash configuration:
+Save the file (in Nano, <kbd>Ctrl+O</kbd>, <kbd>Enter</kbd>, <kbd>Ctrl+X</kbd>)
+and reload it:
 
 ```bash
 source ~/.bashrc
 ```
 
-You can now use the following commands in any new Bash terminal:
-
 ```bash
-R             # Start a regular R session
-prismr        # Start R with Prism
-prismr -q     # Start R with Prism, without the R startup banner
+R                    # Ordinary R session
+prismr               # R with Prism
+prismr -q            # Quiet R startup, then Prism
+prismr --no-restore  # Do not restore a saved workspace
 ```
 
 #### Windows (PowerShell)
 
-Open Windows Terminal with a PowerShell tab.
-
-**Step 1.** Create a small R startup script in your home directory:
-
-```powershell
-Set-Content -Path "$HOME/start_prismrepl.R" -Value 'prismrepl::repl()' -Encoding ascii
-```
-
-The resulting `start_prismrepl.R` file contains just one line:
-
-```r
-prismrepl::repl()
-```
-
-**Step 2.** Create a PowerShell profile if you do not already have one,
-and open it in Notepad:
+Open Windows Terminal with a PowerShell tab. Create the PowerShell profile if
+needed, then open it in a text editor:
 
 ```powershell
 if (!(Test-Path $PROFILE)) {
@@ -156,95 +152,78 @@ if (!(Test-Path $PROFILE)) {
 notepad $PROFILE
 ```
 
-The PowerShell profile is a script that runs automatically whenever
-you open a corresponding PowerShell session. It serves a similar
-purpose to `.bashrc` on Linux.
-
-**Step 3.** Add the following function to your PowerShell profile:
+Replace your previous `prismr` function with the following. Choose the
+appropriate `Rterm.exe` path for your R version and architecture:
 
 ```powershell
 function prismr {
-    & "C:\Program Files\R\R-4.6.2\bin\x64\Rterm.exe" "R_PROFILE_USER=$HOME/start_prismrepl.R" @args
+    & "C:\Program Files\R\R-4.6.2\bin\x64\Rterm.exe" `
+        "PRISMREPL_PREVIOUS_PROFILE=$env:R_PROFILE_USER" `
+        "R_PROFILE_USER=$HOME/start_prismrepl.R" @args
 }
 ```
 
-The R version in this path is an example; adjust it to match your installation.
-For native ARM64 installations of R, the path does not contain
-the `x64` directory.
-
-If `Rterm.exe` is already available on your system's `PATH`,
-you can use a simpler, version-independent definition instead:
+For native ARM64 installations, adjust the executable path accordingly. If
+`Rterm.exe` is on your PATH, use a version-independent function instead:
 
 ```powershell
 function prismr {
-    & Rterm.exe "R_PROFILE_USER=$HOME/start_prismrepl.R" @args
+    & Rterm.exe "PRISMREPL_PREVIOUS_PROFILE=$env:R_PROFILE_USER" `
+        "R_PROFILE_USER=$HOME/start_prismrepl.R" @args
 }
 ```
 
-The `@args` expression passes any additional command-line
-arguments to R.
-
-Save the file and close Notepad.
-
-**Step 4.** Reload your PowerShell profile:
+Save the file and reload the profile:
 
 ```powershell
 . $PROFILE
 ```
 
-If PowerShell reports that script execution is disabled, you can
-allow locally created scripts for your user account by running
-the following command, provided your organisation's security
-policy permits it:
+If local profile execution is blocked, review your organisation's security
+policy before changing it. The PowerShell arguments are forwarded unchanged
+by `@args`:
 
 ```powershell
-Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+prismr
+prismr -q
+prismr --no-restore
 ```
-
-Then reload the profile again or open a new PowerShell tab.
-
-You can now start Prism directly from PowerShell:
-
-```powershell
-prismr        # Start R with Prism
-prismr -q     # Start R with Prism, without the R startup banner
-```
-
-Your usual methods of starting R remain available and unchanged.
 
 #### How it works
 
-R supports an environment variable called `R_PROFILE_USER`,
-which specifies the path to an R script to be executed during
-startup.
+The shell wrapper supplies `R_PROFILE_USER` for that child process and passes
+any existing selection in `PRISMREPL_PREVIOUS_PROFILE`. The new startup script
+restores that selection and sources the original user or project profile in
+`.GlobalEnv`, rather than calling Prism immediately. With no explicit prior
+profile, it chooses `.Rprofile` in the starting directory, then R's home
+profile. R itself subsequently restores `.RData` when requested, runs `.First()`
+and attaches the configured default packages. The one-shot `later` callback
+opens Prism when R reaches the top-level prompt; a brief ordinary `>` prompt
+may appear first. It does not modify R's internal startup functions or force a
+particular set of default packages. In particular, if you deliberately set
+`options(defaultPackages = character())`, the launcher does not attach `utils`
+or `stats` against your wishes.
 
-On Linux, Bash sets this variable temporarily when launching R.
-On Windows, `Rterm.exe` also accepts environment variable
-assignments as command-line arguments, as described in the
-[R for Windows FAQ](https://cran.r-project.org/bin/windows/base/rw-FAQ.html#How-do-I-set-environment-variables_003f).
+The older shell definition still works with the replacement script when you do
+not already use an explicit `R_PROFILE_USER`, but updating the shell definition
+is recommended so a custom profile selection is preserved. The wrapper does
+not edit your `.Rprofile`, `.Renviron` or environment persistently. Normal R
+launches do not use it. If a custom `.Renviron` overrides `R_PROFILE_USER`, the
+wrapper may be bypassed; run ordinary R and call `prismrepl::repl()` in that case.
 
-In both cases, the custom startup script is used only when
-launching R through the `prismr` command. There is no need to
-modify your `.Rprofile` or `.Renviron` files, or to set a permanent
-environment variable.
+The callback relies on the terminal host processing `later`'s idle events. If
+Prism has not appeared at the ordinary prompt, and the startup script ran with
+`later` installed, enter `later::run_now()` to dispatch the pending callback.
+If you prefer no extra dependency, launch ordinary R and run
+`prismrepl::repl()` at its prompt. Do not manually dispatch pending `later`
+callbacks from within your startup profile or `.First()`.
 
-**Startup behavior.** The custom script replaces your usual user or project
-`.Rprofile` for that session. Prism starts before R restores a saved workspace
-and completes its usual attachment of default packages. For example, use
-`stats::rnorm(10)` if `rnorm()` is not yet available by its short name.
-
-To leave Prism and return to the ordinary R prompt, type `:quit`
-or `:q`. R then finishes the remaining startup steps. Use `prismr --no-restore`
-if you do not want a saved `.RData` workspace loaded at that point.
-
-R's [startup documentation](https://search.r-project.org/R/refmans/base/html/Startup.html)
-cautions that interaction during startup can crash some hosts. If this launcher
-does not work with your terminal host or you need your usual project profile,
-saved workspace and default packages ready before Prism opens, start R normally
-and then call `prismrepl::repl()`.
-
-Do not use `--vanilla` or `--no-init-file` with the `prismr`
-command, as these options disable the custom startup script.
+`:quit` (or `/quit`, etc.) returns to the ordinary R prompt, with your current
+workspace and attached packages still in place. Noninteractive invocations do
+not start Prism. `--vanilla` or `--no-init-file` bypass the launcher profile,
+and therefore start R without Prism. See the official
+[R startup documentation](https://search.r-project.org/R/refmans/base/html/Startup.html)
+and [later callback documentation](https://later.r-lib.org/reference/later.html).
 
 ### A first session
 
@@ -449,9 +428,11 @@ namespaces and does not load packages just to inspect them. Promises and active
 bindings are not evaluated for completion.
 
 Colon commands have their own completion: command names and aliases, installed
-package names for `:attach` and `:docs`, CRAN names for `:install`, theme names,
+package names for `:attach` and `:docs`, CRAN names or local archive paths for `:install`, theme names,
 AI provider names for `:ai`, settings values such as `on`, `off` and `toggle`,
-and unquoted paths for `:source`, `:cd` and `:files`.
+and unquoted paths for `:source`, `:cd` and `:files`. For `:install`, use an
+explicit path such as `./`, `~/`, or `C:\` to switch Tab from repository
+name completion to local package archives.
 <kbd>Tab</kbd> inserts a shared prefix or a candidate; further <kbd>Tab</kbd> presses cycle candidates.
 
 ### History, including console commands
@@ -498,49 +479,49 @@ The table below is the complete reference for all 41 built-in commands. It uses
 the default `:` prefix; substitute any supported prefix, such as `/help`. Aliases
 mean exactly the same thing as their full command names; collisions use two letters.
 
-| Command                       | Alias | Group              | Purpose                                                                                                                     |
-| ----------------------------- | ----- | ------------------ | --------------------------------------------------------------------------------------------------------------------------- |
-| `:help [TEXT]`                | `:h`  | Discover           | Search commands and descriptions; choose one to place it in the input for approval.                                         |
-| `:keys`                       | `:k`  | Discover           | Browse shortcuts; <kbd>Enter</kbd> places the selected :bind command in the input.                                          |
-| `:commands [TEXT]`            | `:co` | Discover           | Browse your saved custom R-function commands; choose one to place it in the input.                                          |
-| `:doc TOPIC [PACKAGE]`        | `:d`  | Discover           | Read styled function documentation; also ?mean or ?stats::lm.                                                               |
-| `:docs PACKAGE`               | `:ds` | Discover           | Browse an installed package's documentation index.                                                                          |
-| `:objects [TEXT]`             | `:o`  | Workspace          | Explore workspace bindings, optionally filtering their names.                                                               |
-| `:view NAME`                  | `:v`  | Workspace          | Inspect an object's structure, values, attributes and slots.                                                                |
-| `:edit NAME`                  | `:ed` | Workspace          | Edit a function in a small editor; validate and save explicitly with <kbd>Ctrl+S</kbd>.                                     |
-| `:rm [NAME ...]`              | `:r`  | Workspace          | Remove named objects, or select a batch interactively.                                                                      |
-| `:packages`                   | `:p`  | Packages           | List attached packages and loaded namespaces.                                                                               |
-| `:attach PACKAGE ...`         | `:a`  | Packages           | Attach installed packages in order with library(); stop at the first error. <kbd>Tab</kbd> completes each package name.     |
-| `:detach [PACKAGE ...]`       | `:de` | Packages           | Detach named packages, or select a batch; retain namespaces.                                                                |
-| `:install PACKAGE ...`        | `:i`  | Packages           | Install packages from the configured repositories; <kbd>Tab</kbd> uses a cached CRAN index. --refresh refreshes that index. |
-| `:installgh USER/REPO`        | `:ig` | Packages           | Install a GitHub package with remotes::install_github(); no quotes needed.                                                  |
-| `:files [PATH]`               | `:f`  | Files              | Browse directories and preview text files; stage a source command for an R script.                                          |
-| `:source PATH`                | `:so` | Files              | Run an R script in this workspace. Unquoted path spaces and single backslashes are preserved.                               |
-| `:cd [PATH]`                  | `:c`  | Files              | Change working directory; with no path, show the current directory like :pwd.                                               |
-| `:pwd`                        | `:pw` | Files              | Show the current working directory.                                                                                         |
-| `:git`                        | `:g`  | Files              | Show tracked-file Git status for the current directory.                                                                     |
-| `:shell COMMAND`              | `:sh` | Files              | Run a system shell command without R-string quoting; preserve shell quotes, pipes and redirects.                            |
-| `:history [TEXT]`             | `:hi` | History and errors | Browse submitted R expressions and console commands; optionally filter literal text.                                        |
-| `:recall NUMBER`              | `:re` | History and errors | Place a numbered history entry in the input for editing and approval.                                                       |
-| `:trace`                      | `:tr` | History and errors | Show the most recent error's captured call trace.                                                                           |
-| `:explain [copy] [minimal]`   | `:e`  | History and errors | Show an AI explanation link, or copy its prompt; minimal omits source and call trace.                                       |
-| `:theme [NAME\|auto]`         | `:t`  | Appearance         | Choose a theme or desktop appearance; <kbd>Enter</kbd> applies, saves, and repaints.                                        |
-| `:ui [fullscreen\|inline]`    | `:ui` | Appearance         | Choose the full-screen interface or inline editing; <kbd>Enter</kbd> applies for this session.                              |
-| `:sidebar [on\|off]`          | `:si` | Appearance         | Choose whether the WORKSPACE, PACKAGES and FILES pane is shown in this session.                                             |
-| `:status [FIELD ...]`         | `:s`  | Appearance         | Select status fields with <kbd>Space</kbd>, then <kbd>Enter</kbd>; explicit fields or none are also accepted.               |
-| `:clear`                      | `:cl` | Appearance         | Clear the retained transcript or terminal display.                                                                          |
-| `:prefix [CHARACTER]`         | `:pr` | Preferences        | Choose and save the preferred command prefix used by menus, hints and staged commands.                                      |
-| `:pipe [\|> \| %>%]`          | `:pi` | Preferences        | Choose with <kbd>Enter</kbd> and remember the operator inserted by the pipe shortcut.                                       |
-| `:bind [ACTION [KEY ...]]`    | `:b`  | Preferences        | Choose an action to stage its remapping command; explicit keys save it, and reset restores defaults.                        |
-| `:unbind [ACTION]`            | `:u`  | Preferences        | Choose an action with <kbd>Enter</kbd> to disable its shortcuts and save the preference.                                    |
-| `:mouse [on\|off]`            | `:m`  | Preferences        | Choose and remember mouse clicks, dragging, copying, pasting and scrolling.                                                 |
-| `:match [on\|off\|toggle]`    | `:ma` | Preferences        | Highlight the matching bracket or quote pair at the cursor; save the choice.                                                |
-| `:rainbow [on\|off\|toggle]`  | `:ra` | Preferences        | Choose and remember matching-parenthesis, bracket, brace and quote colors.                                                  |
-| `:autopair [on\|off\|toggle]` | `:au` | Preferences        | Choose and remember automatic matching delimiters and generated-closer skipping.                                            |
-| `:ai [PROVIDER\|custom URL]`  | `:ai` | Preferences        | Choose and save the error-explanation provider with <kbd>Enter</kbd>; Custom can stage a URL for editing.                   |
-| `:settings [reset]`           | `:se` | Preferences        | Choose a preference to edit; URL setup and reset commands are placed in the input for approval.                             |
-| `:doctor`                     | `:dr` | Session            | Show terminal, color, clipboard and platform diagnostics.                                                                   |
-| `:quit`                       | `:q`  | Session            | Return to the ordinary R prompt without quitting R.                                                                         |
+| Command                         | Alias | Group              | Purpose                                                                                                                 |
+| ------------------------------- | ----- | ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
+| `:help [TEXT]`                  | `:h`  | Discover           | Search commands and descriptions; choose one to place it in the input for approval.                                     |
+| `:keys`                         | `:k`  | Discover           | Browse shortcuts; <kbd>Enter</kbd> places the selected :bind command in the input.                                      |
+| `:commands [TEXT]`              | `:co` | Discover           | Browse your saved custom R-function commands; choose one to place it in the input.                                      |
+| `:doc TOPIC [PACKAGE]`          | `:d`  | Discover           | Read styled function documentation; also ?mean or ?stats::lm.                                                           |
+| `:docs PACKAGE`                 | `:ds` | Discover           | Browse an installed package's documentation index.                                                                      |
+| `:objects [TEXT]`               | `:o`  | Workspace          | Explore workspace bindings, optionally filtering their names.                                                           |
+| `:view NAME`                    | `:v`  | Workspace          | Inspect an object's structure, values, attributes and slots.                                                            |
+| `:edit NAME`                    | `:ed` | Workspace          | Edit a function in a small editor; validate and save explicitly with <kbd>Ctrl+S</kbd>.                                 |
+| `:rm [NAME ...]`                | `:r`  | Workspace          | Remove named objects, or select a batch interactively.                                                                  |
+| `:packages`                     | `:p`  | Packages           | List attached packages and loaded namespaces.                                                                           |
+| `:attach PACKAGE ...`           | `:a`  | Packages           | Attach installed packages in order with library(); stop at the first error. <kbd>Tab</kbd> completes each package name. |
+| `:detach [PACKAGE ...]`         | `:de` | Packages           | Detach named packages, or select a batch; retain namespaces.                                                            |
+| `:install PACKAGE ...\|ARCHIVE` | `:i`  | Packages           | Install repository packages or one local archive. Tab completes names or paths; --refresh refreshes the CRAN index.     |
+| `:installgh USER/REPO`          | `:ig` | Packages           | Install a GitHub package with remotes::install_github(); no quotes needed.                                              |
+| `:files [PATH]`                 | `:f`  | Files              | Browse directories and preview text files; stage a source command for an R script.                                      |
+| `:source PATH`                  | `:so` | Files              | Run an R script in this workspace. Unquoted path spaces and single backslashes are preserved.                           |
+| `:cd [PATH]`                    | `:c`  | Files              | Change working directory; with no path, show the current directory like :pwd.                                           |
+| `:pwd`                          | `:pw` | Files              | Show the current working directory.                                                                                     |
+| `:git`                          | `:g`  | Files              | Show tracked-file Git status for the current directory.                                                                 |
+| `:shell COMMAND`                | `:sh` | Files              | Run a system shell command without R-string quoting; preserve shell quotes, pipes and redirects.                        |
+| `:history [TEXT]`               | `:hi` | History and errors | Browse submitted R expressions and console commands; optionally filter literal text.                                    |
+| `:recall NUMBER`                | `:re` | History and errors | Place a numbered history entry in the input for editing and approval.                                                   |
+| `:trace`                        | `:tr` | History and errors | Show the most recent error's captured call trace.                                                                       |
+| `:explain [copy] [minimal]`     | `:e`  | History and errors | Show an AI explanation link, or copy its prompt; minimal omits source and call trace.                                   |
+| `:theme [NAME\|auto]`           | `:t`  | Appearance         | Choose a theme or desktop appearance; <kbd>Enter</kbd> applies, saves, and repaints.                                    |
+| `:ui [fullscreen\|inline]`      | `:ui` | Appearance         | Choose the full-screen interface or inline editing; <kbd>Enter</kbd> applies for this session.                          |
+| `:sidebar [on\|off]`            | `:si` | Appearance         | Choose whether the WORKSPACE, PACKAGES and FILES pane is shown in this session.                                         |
+| `:status [FIELD ...]`           | `:s`  | Appearance         | Select status fields with <kbd>Space</kbd>, then <kbd>Enter</kbd>; explicit fields or none are also accepted.           |
+| `:clear`                        | `:cl` | Appearance         | Clear the retained transcript or terminal display.                                                                      |
+| `:prefix [CHARACTER]`           | `:pr` | Preferences        | Choose and save the preferred command prefix used by menus, hints and staged commands.                                  |
+| `:pipe [\|> \| %>%]`            | `:pi` | Preferences        | Choose with <kbd>Enter</kbd> and remember the operator inserted by the pipe shortcut.                                   |
+| `:bind [ACTION [KEY ...]]`      | `:b`  | Preferences        | Choose an action to stage its remapping command; explicit keys save it, and reset restores defaults.                    |
+| `:unbind [ACTION]`              | `:u`  | Preferences        | Choose an action with <kbd>Enter</kbd> to disable its shortcuts and save the preference.                                |
+| `:mouse [on\|off]`              | `:m`  | Preferences        | Choose and remember mouse clicks, dragging, copying, pasting and scrolling.                                             |
+| `:match [on\|off\|toggle]`      | `:ma` | Preferences        | Highlight the matching bracket or quote pair at the cursor; save the choice.                                            |
+| `:rainbow [on\|off\|toggle]`    | `:ra` | Preferences        | Choose and remember matching-parenthesis, bracket, brace and quote colors.                                              |
+| `:autopair [on\|off\|toggle]`   | `:au` | Preferences        | Choose and remember automatic matching delimiters and generated-closer skipping.                                        |
+| `:ai [PROVIDER\|custom URL]`    | `:ai` | Preferences        | Choose and save the error-explanation provider with <kbd>Enter</kbd>; Custom can stage a URL for editing.               |
+| `:settings [reset]`             | `:se` | Preferences        | Choose a preference to edit; URL setup and reset commands are placed in the input for approval.                         |
+| `:doctor`                       | `:dr` | Session            | Show terminal, color, clipboard and platform diagnostics.                                                               |
+| `:quit`                         | `:q`  | Session            | Return to the ordinary R prompt without quitting R.                                                                     |
 
 Use `prismrepl::repl_commands(details = TRUE)` for the same registry from R.
 For commands taking several names, separate names with spaces; quote names
@@ -581,7 +562,9 @@ You can also supply a readable name instead of the character:
 All six prefixes remain accepted in every session, so existing history entries
 keep working when you change your preference. For example, `:help`, `/help`
 and `;help` open the same palette. The saved choice controls the form used in
-Prism's interface. Completion keeps the prefix you actually typed: <kbd>Tab</kbd>
+Prism's interface. The retained welcome hint and the AI copy-prompt hint
+use the current prefix when redrawn. Earlier submitted commands and ordinary
+R output retain their original spelling. Completion keeps the prefix you actually typed: <kbd>Tab</kbd>
 after `/he` completes `/help` even if your preferred prefix is colon.
 
 These characters cannot begin a standalone R expression. Other starts are
@@ -659,6 +642,7 @@ calls print the options without waiting for input or changing settings.
 :attach data.table ggplot2 tidyr
 :a data.table ggplot2 tidyr
 :install data.table cli utf8
+:install ./my package_1.0.tar.gz
 :installgh r-lib/cli
 :packages
 :detach data.table ggplot2 tidyr
@@ -677,6 +661,34 @@ uses installed names without reading the full installed-package metadata table.
 `:install xx yy zz` calls `install.packages(c("xx", "yy", "zz"))`,
 with your configured repositories. An unset CRAN mirror uses
 `https://cloud.r-project.org`, avoiding an unexpected mirror menu.
+
+You can also install **one local package archive** directly, without R-string
+quoting. The complete remainder is treated as the path, including internal
+spaces, apostrophes and single Windows backslashes. Matching outer quotes are
+optional:
+
+```text
+:install C:\Users\Alek\Downloads\autopar_0.2.2.tar.gz
+:i "C:\Users\Alek\My Downloads\autopar_0.2.2.tar.gz"
+:install ./my package_1.0.tar.gz
+:install ~/Downloads/my_package_1.0.tar.gz
+```
+
+A `.tar.gz` uses `utils::install.packages(..., repos = NULL, type = "source")`.
+R's installer handles source archives and compatible Unix binary tarballs.
+Windows `.zip` and native macOS `.tgz` binary packages select `type = "binary"`
+on their supported platform; incompatible archive types receive a clear error.
+R remains responsible for checking package contents, installed dependencies,
+architecture and compiler requirements. Install dependencies separately if
+needed: a local archive installation does not resolve them from CRAN.
+A bare filename ending in `.tar.gz`, `.zip` or `.tgz` is also treated as an
+archive. A nonexistent file is reported before invoking the installer.
+
+Install multiple repository package names as before; for local files, submit
+one archive per command. Use `./`, `~/`, a directory path or an opening quote
+for filesystem Tab completion. The path completion lists directories and
+supported package archive extensions, without contacting the CRAN index.
+
 
 On the first <kbd>Tab</kbd> after `:install`, Prism starts a background R process to obtain
 the CRAN package names using R's `available.packages()`. The editor remains
@@ -754,13 +766,13 @@ The command parser does not turn them into numbers, logical values, missing
 values, named arguments or environment-variable substitutions. Convert an
 argument inside your function when you need another type.
 
-| Function signature        | Argument handling                                                        |
-| ------------------------- | ------------------------------------------------------------------------ |
-| `function()`              | No arguments; submit the command name alone.                             |
-| `function(text)`          | The entire remaining text is one string; internal spaces are preserved.  |
-| `function(left, right)`   | Whitespace separates arguments; quote an argument containing spaces.     |
-| `function(...)`           | Zero or more whitespace-separated or quoted strings.                     |
-| `function(first, ...)`    | The first string fills `first`; additional strings enter `...`.          |
+| Function signature      | Argument handling                                                       |
+| ----------------------- | ----------------------------------------------------------------------- |
+| `function()`            | No arguments; submit the command name alone.                            |
+| `function(text)`        | The entire remaining text is one string; internal spaces are preserved. |
+| `function(left, right)` | Whitespace separates arguments; quote an argument containing spaces.    |
+| `function(...)`         | Zero or more whitespace-separated or quoted strings.                    |
+| `function(first, ...)`  | The first string fills `first`; additional strings enter `...`.         |
 
 The whole-remainder rule applies only to a function with exactly one formal
 argument that is not `...`. Thus `:greet Ada  Lovelace` retains the two spaces

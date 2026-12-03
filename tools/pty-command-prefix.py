@@ -179,6 +179,17 @@ def exercise(directory, layout):
         if layout == "fullscreen":
             for hint in ("/help", "/objects", "/packages", "/files"):
                 wait_for(hint)
+            # The retained welcome hint must change immediately in both
+            # directions, before enough output accumulates to scroll it away.
+            slash_hint = "/help commands  /keys shortcuts  /quit return to R"
+            colon_hint = ":help commands  :keys shortcuts  :quit return to R"
+            wait_for(slash_hint)
+            submit("/prefix colon")
+            wait_for(colon_hint)
+            assert slash_hint not in model.text(), model.text()
+            submit(":prefix /")
+            wait_for(slash_hint)
+            assert colon_hint not in model.text(), model.text()
 
         submit("/zx first  value")
         wait_for("PREFIX_VALUE=<first  value>")

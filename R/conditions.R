@@ -248,13 +248,17 @@ mistral_link <- function(error, code = NULL, trace = NULL,
 #' @param text Plain text.
 #' @param role A theme role.
 #' @param config Console configuration.
+#' @param command_hint Whether this is authored interface text with canonical
+#'   colon command references. Never set for user input, output or conditions.
 #' @return The sanitized input text invisibly.
 #' @keywords internal
 #' @noRd
-.emit <- function(text, role, config) {
+.emit <- function(text, role, config, command_hint = FALSE) {
   stopifnot("text must be nonmissing character" = is.character(text) && !anyNA(text),
             "role must be a character scalar" = .is_text(role),
-            "config must be a console configuration" = inherits(config, "prismrepl_config"))
+            "config must be a console configuration" = inherits(config, "prismrepl_config"),
+            "command_hint must be logical and apply only to plain interface text" =
+              .is_flag(command_hint) && (!command_hint || !role %in% c("error", "warning", "message")))
   out <- .safe_text(text)
   width <- if (is.null(config$width)) .display_width(config) else config$width
   if (role %in% c("error", "warning", "message")) {
@@ -262,8 +266,11 @@ mistral_link <- function(error, code = NULL, trace = NULL,
   } else {
     plain <- unlist(stringi::stri_split_fixed(out, "\n", omit_empty = FALSE), use.names = FALSE)
     depth <- if (is.null(config$color_depth)) config$theme$color_depth else config$color_depth
-    lines <- style_text(plain, role, config$theme, config$color, depth)
+    display <- if (command_hint) .command_text(plain, .command_prefix(config)) else plain
+    lines <- style_text(display, role, config$theme, config$color, depth)
+    # Retain the canonical template rather than its current prefix spelling.
     attr(lines, "prism_plain") <- plain
+    if (command_hint) attr(lines, "prism_command_hint") <- TRUE
   }
   .emit_lines(lines, role, config)
   stopifnot("emitted output must be character" = is.character(out))
@@ -301,7 +308,7 @@ mistral_link <- function(error, code = NULL, trace = NULL,
     .emit(c(paste0(label, notice), url), "link", config)
   }
   if (!target$prefill) .emit("  :explain copy  Copy the prompt, then paste it into the provider's page.",
-    "status", config)
+    "status", config, command_hint = TRUE)
   stopifnot("error link must be one URL" = .is_text(url))
   invisible(url)
 }

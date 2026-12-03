@@ -4,7 +4,7 @@
 #' @return A session-local environment; no terminal changes are made.
 #' @keywords internal
 #' @noRd
-screen_state <- function(max_lines = 4000L, title = "PRISM REPL", version = "0.6.8") {
+screen_state <- function(max_lines = 4000L, title = "PRISM REPL", version = "0.6.10") {
   stopifnot("max_lines must be a positive integer" = .is_count(max_lines, 1L),
             "title and version must be text" = .is_text(title) && .is_text(version))
   out <- new.env(parent = emptyenv())
@@ -87,6 +87,8 @@ screen_append <- function(screen, lines, role = "output", ansi = FALSE) {
     plain <- NULL
     link <- NULL
   }
+  command_hint <- isTRUE(attr(lines, "prism_command_hint", exact = TRUE)) &&
+    !is.null(plain) && is.null(link)
   if (!is.null(link)) {
     stopifnot("semantic link must have a safe HTTP(S) target and one label" =
       is.list(link) && .is_text(link$url) && grepl("^https?://", link$url) &&
@@ -111,7 +113,8 @@ screen_append <- function(screen, lines, role = "output", ansi = FALSE) {
   safe <- utils::tail(safe, screen$max_lines)
   screen$next_id <- screen$next_id + 1L
   screen$entries <- c(screen$entries, list(list(lines = safe, role = role, ansi = ansi,
-                                               condition = condition, source = source, link = link, id = screen$next_id)))
+                                               condition = condition, source = source, link = link,
+                                               command_hint = command_hint, id = screen$next_id)))
   counts <- vapply(screen$entries, function(entry) length(entry$lines), integer(1))
   keep <- rev(cumsum(rev(counts))) <= screen$max_lines
   if (any(!keep)) {
@@ -558,9 +561,24 @@ screen_content_width <- function(screen, config, size = term_size()) {
     label <- .screen_paint(entry$link$label, entry$role, config)
     if (isTRUE(config$hyperlinks)) paste0("\033]8;;", entry$link$url, "\033\\", label, "\033]8;;\033\\") else
       .screen_paint(paste0(entry$link$label, " ", entry$link$url), entry$role, config)
-  } else if (isTRUE(entry$ansi)) entry$lines else .screen_paint(entry$lines, entry$role, config)
+  } else if (isTRUE(entry$ansi)) entry$lines else .screen_entry_plain(entry, config)
   out <- unlist(lapply(lines, .screen_wrap, width = width), use.names = FALSE)
   stopifnot("entry output must contain text" = is.character(out) && !anyNA(out))
+  out
+}
+
+#' Paint Retained Plain Text or a Live Authored Command Hint
+#' @param entry Retained transcript entry.
+#' @param config Current console configuration.
+#' @param selected Retained logical line positions.
+#' @return Styled character lines.
+#' @keywords internal
+#' @noRd
+.screen_entry_plain <- function(entry, config, selected = seq_along(entry$lines)) {
+  text <- entry$lines[selected]
+  if (isTRUE(entry$command_hint)) text <- .command_text(text, .command_prefix(config))
+  out <- .screen_paint(text, entry$role, config)
+  stopifnot("plain transcript styling must preserve line count" = length(out) == length(selected))
   out
 }
 
@@ -602,7 +620,7 @@ screen_content_width <- function(screen, config, size = term_size()) {
       .highlight_r_window(entry$source$text, first, last, config$theme, config$color,
                            rainbow = config$rainbow))
   } else if (isTRUE(entry$ansi)) entry$lines[selected] else
-    .screen_paint(entry$lines[selected], entry$role, config)
+    .screen_entry_plain(entry, config, selected)
   out <- unlist(lapply(lines, .screen_wrap, width = width), use.names = FALSE)
   stopifnot("formatted block must contain physical lines" = is.character(out) &&
               length(out) >= length(selected) && !anyNA(out))
@@ -623,7 +641,8 @@ screen_content_width <- function(screen, config, size = term_size()) {
   stopifnot("screen must have a cache" = is.environment(screen) && is.environment(screen$cache),
             "pane dimensions must be valid" = .is_count(width, 1L) && .is_count(height))
   cache <- screen$cache
-  style <- list(width, config$theme, config$color, config$unicode, config$rainbow)
+  style <- list(width, config$theme, config$color, config$unicode, config$rainbow,
+    .command_prefix(config))
   if (!identical(cache$transcript_style, style)) {
     cache$transcript_style <- style
     cache$blocks <- new.env(parent = emptyenv())
