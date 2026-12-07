@@ -242,7 +242,8 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
   result <- list(chars = chars, cursor = length(chars), bytes = nchar(text, type = "bytes"),
                  line_count = sum(chars == "\n") + 1L, history_index = length(history) + 1L,
                  draft = text, kill = "", search = NULL, overlay = character(),
-                 completion = NULL, action = "edit", clear = FALSE, help_request = NULL)
+                 completion = NULL, action = "edit", clear = FALSE, help_request = NULL,
+                 undo = list(), redo = list(), undo_cost = 0)
   stopifnot("editor state must have a valid cursor" = result$cursor <= length(result$chars))
   result
 }
@@ -259,6 +260,8 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
   after <- if (to < length(state$chars)) state$chars[seq.int(to + 1L, length(state$chars))] else character()
   removed <- if (to > from) state$chars[seq.int(from + 1L, to)] else character()
   old_length <- length(state$chars)
+  recording <- is.null(state$search)
+  if (recording) meta <- .editor_edit_meta(state)
   state$bytes <- (if (is.null(state$bytes)) sum(nchar(state$chars, type = "bytes")) else state$bytes) +
     nchar(text, type = "bytes") - sum(nchar(removed, type = "bytes"))
   state$line_count <- (if (is.null(state$line_count)) sum(state$chars == "\n") + 1L else state$line_count) +
@@ -266,6 +269,7 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
   printable_ascii <- function(x) !length(x) || all(grepl("^[ -~]+$", x, perl = TRUE))
   if (!nzchar(text) && printable_ascii(utils::tail(before, 1L)) &&
       printable_ascii(utils::head(after, 1L))) {
+    if (recording) { start <- from; old <- removed; new <- character() }
     state$chars <- c(before, after)
     state$cursor <- length(before)
   } else {
@@ -288,6 +292,11 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
     }
     head <- paste0(c(local_before, text), collapse = "")
     middle <- .editor_graphemes(paste0(c(local_before, text, local_after), collapse = ""))
+    if (recording) {
+      start <- length(fixed_before)
+      old <- c(local_before, removed, local_after)
+      new <- middle
+    }
     state$chars <- c(fixed_before, middle, fixed_after)
     state$cursor <- min(length(fixed_before) + length(.editor_graphemes(head)), length(state$chars))
   }
@@ -295,6 +304,9 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
   state$limit_rejected <- FALSE
   if (!is.null(state$autopairs)) state$autopairs <- .editor_pairs_update(
     state$autopairs, from, to, length(state$chars) - old_length, state$chars)
+  if (recording) state <- .editor_record_edit(state, start, old, new, meta)
+  state$signature <- NULL
+  state$find_spans <- NULL
   stopifnot("edited state must retain a valid cursor" =
               state$cursor >= 0L && state$cursor <= length(state$chars))
   state
@@ -397,6 +409,7 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
     original <- state$search$original
     state <- .editor_replace(state, 0L, length(state$chars), original$text)
     state$cursor <- original$cursor
+    state[names(original$meta)] <- original$meta
     state$search <- NULL
     state$overlay <- character()
     return(state)
@@ -407,6 +420,8 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
         .editor_key_label(config, "escape", "Escape"), " to return.")
       return(state)
     }
+    original <- state$search$original
+    state <- .editor_record_edit(state, 0L, .editor_graphemes(original$text), state$chars, original$meta)
     state$search <- NULL
     state$overlay <- character()
     return(state)
@@ -535,6 +550,7 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
             "config must be a list" = is.list(config))
   action <- .key_action(event, config)
   state$help_request <- NULL
+  state$signature <- NULL
   if (identical(event$type, "eof")) state$action <- "eof" else if
     (identical(action, "cancel")) state$action <- "cancel" else if (!is.null(state$search))
       return(.editor_search(state, event, history, config)) else if
@@ -554,7 +570,11 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
       state$completion <- NULL
       if (!action %in% c("help", "escape")) state$overlay <- character()
       line <- .editor_line(state)
-      if (identical(action, "pipe")) {
+      if (action %in% c("undo", "redo")) {
+        return(.editor_undo(state, redo = action == "redo"))
+      } else if (identical(action, "reindent")) {
+        return(.editor_reindent(state, config))
+      } else if (identical(action, "pipe")) {
         state <- .editor_replace_checked(state, config, text = paste0(" ", config$pipe, " "))
       } else if (action %in% c("submit", "newline")) {
         text <- paste0(state$chars, collapse = "")
@@ -607,7 +627,8 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
         } else if (identical(action, "yank")) state <- .editor_replace_checked(state, config, text = state$kill) else
         if (identical(action, "history_search")) {
           state$search <- list(query = "", index = 1L,
-              original = list(text = paste0(state$chars, collapse = ""), cursor = state$cursor))
+              original = list(text = paste0(state$chars, collapse = ""), cursor = state$cursor,
+                meta = .editor_edit_meta(state)))
           state <- .editor_search(state, list(type = "key", key = "", modifiers = character()), history, config)
         } else if (identical(action, "function_help")) {
           state <- .editor_request_help(state)
@@ -908,6 +929,17 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
       }, character(1))
     })
   focus <- .editor_pair_focus(state, geometry$source, config)
+  # Find-all is computed only on request; select just the visible match spans.
+  matches <- state$find_spans
+  if (length(matches$starts)) {
+    lo <- findInterval(visible[[1L]]$from - 1L, matches$ends) + 1L
+    hi <- findInterval(utils::tail(visible, 1L)[[1L]]$to - 1L, matches$starts)
+    if (hi >= lo) {
+      index <- seq.int(lo, hi)
+      focus <- rbind(focus, cbind(matches$starts[index] + 1L, matches$ends[index] + 1L))
+      focus <- focus[order(focus[, 1L], focus[, 2L]), , drop = FALSE]
+    }
+  }
   if (nrow(focus)) rendered <- vapply(seq_along(visible), function(i) {
     row <- visible[[i]]
     if (isTRUE(row$oversized) || !any(focus[, 1L] <= row$to & focus[, 2L] > row$from))
@@ -996,6 +1028,7 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
 .editor_display_frame <- function(state, size, prompt, continuation, status, config) {
   stopifnot("state and config must be lists" = is.list(state) && is.list(config),
             "size must contain dimensions" = is.numeric(size) && all(c("width", "height") %in% names(size)))
+  state <- .editor_signature_overlay(state)
   full <- is.environment(config$screen) && isTRUE(config$screen$active)
   if (full) {
     initial <- .screen_layout(config$screen, config, size[["width"]], size[["height"]])
@@ -1055,7 +1088,11 @@ read_expression <- function(prompt = "r> ", continuation = "+  ", history = char
   if (is.null(handle)) stop("The enhanced editor requires an interactive terminal.", call. = FALSE)
   on.exit(term_close(handle), add = TRUE)
   state <- .editor_state(history = history)
-  if (!is.null(config$initial_text)) state <- .editor_replace_checked(state, config, text = config$initial_text)
+  if (!is.null(config$initial_text)) {
+    state <- .editor_replace_checked(state, config, text = config$initial_text)
+    state$undo <- list()
+    state$undo_cost <- 0
+  }
   size <- term_size()
   size <- pmax(size, c(width = 1L, height = 1L))
   frame <- .editor_display_frame(state, size, prompt, continuation, status, config)
@@ -1065,6 +1102,7 @@ read_expression <- function(prompt = "r> ", continuation = "+  ", history = char
     screen_render(config$screen, frame, config, size)
   } else .editor_draw(frame, config = config)
   idle_ticks <- 0L
+  signature_pending <- TRUE
   repeat {
     event <- term_read(handle, 50L)
     editing_event <- FALSE
@@ -1072,6 +1110,18 @@ read_expression <- function(prompt = "r> ", continuation = "+  ", history = char
       idle_ticks <- (idle_ticks + 1L) %% 4L
       if (idle_ticks != 0L) next
       next_size <- pmax(term_size(), c(width = 1L, height = 1L))
+      if (signature_pending) {
+        signature_pending <- FALSE
+        hint <- tryCatch(.editor_signature(state, envir), error = function(e) NULL)
+        if (!identical(hint, state$signature)) {
+          state$signature <- hint
+          next_frame <- .editor_display_frame(state, next_size, prompt, continuation, status, config)
+          if (full) screen_render(config$screen, next_frame, config, next_size) else
+            .editor_draw(next_frame, frame, config = config)
+          frame <- next_frame
+          size <- next_size
+        }
+      }
       if (identical(next_size, size)) next
       event$type <- "resize"
     }
@@ -1121,6 +1171,11 @@ read_expression <- function(prompt = "r> ", continuation = "+  ", history = char
       editing_event <- TRUE
     }
     if (!identical(state$action, "edit")) break
+    if (editing_event) {
+      signature_pending <- TRUE
+      idle_ticks <- 0L
+      state$signature <- NULL
+    }
     next_frame <- if (editing_event || identical(event$type, "resize"))
       .editor_display_frame(state, size, prompt, continuation, status, config) else frame
     if (full) {

@@ -101,11 +101,12 @@
 #' @return Editor and undo state.
 #' @noRd
 .function_editor_state <- function(source) {
-  stopifnot("source must be scalar text" = .is_text(source))
+  stopifnot("source must be scalar text" = is.character(source) && length(source) == 1L && !is.na(source))
   editor <- .editor_state(source)
   editor$cursor <- 0L
-  out <- list(editor = editor, saved_source = source, undo = list(), redo = list(),
-    query = "", searching = FALSE, status = "", save = FALSE, quit = FALSE)
+  out <- list(editor = editor, saved_source = source,
+    query = "", replacement = "", searching = FALSE, search_mode = "find", search_field = "query",
+    status = "", save = FALSE, quit = FALSE, script = FALSE, staged = NULL)
   stopifnot("function editor must start at the beginning" = out$editor$cursor == 0L)
   out
 }
@@ -118,12 +119,9 @@
 .function_editor_find <- function(state, restart = FALSE) {
   stopifnot("state must have an editor and query" = is.list(state$editor) && is.character(state$query),
             "restart must be logical" = .is_flag(restart))
-  text <- paste0(state$editor$chars, collapse = "")
-  matches <- if (nzchar(state$query)) stringi::stri_locate_all_fixed(text, state$query,
-    opts_fixed = stringi::stri_opts_fixed(case_insensitive = TRUE))[[1L]] else matrix(NA_integer_, ncol = 2L)
-  if (is.na(matches[[1L]])) { state$status <- "No matching text."; return(state) }
-  grapheme_ends <- c(0L, cumsum(nchar(state$editor$chars, type = "chars")))
-  indices <- findInterval(matches[, 1L] - 1L, grapheme_ends) - 1L
+  locations <- .editor_find_locations(state$editor, state$query)
+  indices <- locations$starts
+  if (!length(indices)) { state$status <- "No matching text."; return(state) }
   after <- if (restart) seq_along(indices) else which(indices > state$editor$cursor)
   chosen <- if (length(after)) after[[1L]] else 1L
   state$editor$cursor <- max(0L, indices[[chosen]])
@@ -168,14 +166,23 @@
   key <- if (is.null(event$key)) "" else event$key
   if (identical(event$type, "eof")) { state$quit <- TRUE; return(state) }
   if (state$searching) {
+    field <- state$search_field
     if (action %in% c("escape", "cancel")) state$searching <- FALSE
     else if (action == "submit") {
+      if (field == "query" && state$search_mode %in% c("replace", "replace_all") && nzchar(state$query)) {
+        state$search_field <- "replacement"
+        state$replacement <- ""
+        return(state)
+      }
       state$searching <- FALSE
-      state <- .function_editor_find(state, restart = TRUE)
-    } else if (action == "backspace") state$query <- paste(utils::head(.editor_graphemes(state$query), -1L), collapse = "")
-    else if (ctrl && identical(key, "u")) state$query <- ""
-    else if (event$type %in% c("text", "paste") && !ctrl) state$query <- substr(paste0(state$query,
-      gsub("[\r\n\t]", " ", .safe_text(event$text))), 1L, 200L)
+      if (state$search_mode == "find_all") state <- .function_editor_find_all(state) else
+        if (state$search_mode %in% c("replace", "replace_all"))
+          state <- .function_editor_replace_matches(state, config, all = state$search_mode == "replace_all") else
+            state <- .function_editor_find(state, restart = TRUE)
+    } else if (action == "backspace") state[[field]] <- paste(utils::head(.editor_graphemes(state[[field]]), -1L), collapse = "")
+    else if (ctrl && identical(key, "u")) state[[field]] <- ""
+    else if (event$type %in% c("text", "paste") && !ctrl) state[[field]] <- substr(paste0(state[[field]],
+      gsub("[\r\n\t]", " ", .safe_text(event$text))), 1L, 1000L)
     return(state)
   }
   if (identical(action, "function_help")) {
@@ -183,22 +190,37 @@
     if (length(state$editor$overlay)) state$status <- paste(state$editor$overlay, collapse = " ")
     return(state)
   }
-  if (action %in% c("escape", "cancel") || (ctrl && key == "x")) { state$quit <- TRUE; return(state) }
-  if (ctrl && key == "s") { state$save <- TRUE; return(state) }
-  if (ctrl && key == "w") { state$searching <- TRUE; return(state) }
-  if (ctrl && key == "n" && nzchar(state$query)) return(.function_editor_find(state))
-  if (ctrl && key %in% c("z", "y")) {
-    source <- if (key == "z") "undo" else "redo"
-    other <- if (key == "z") "redo" else "undo"
-    if (length(state[[source]])) {
-      state[[other]] <- utils::tail(c(state[[other]], list(state$editor)), 100L)
-      state$editor <- utils::tail(state[[source]], 1L)[[1L]]
-      state[[source]] <- utils::head(state[[source]], -1L)
-      state$status <- if (key == "z") "Undone." else "Redone."
-    } else state$status <- paste0("Nothing to ", source, ".")
+  if (action %in% c("escape", "cancel") || (ctrl && key == "x")) {
+    if (isTRUE(state$script) && !identical(paste0(state$editor$chars, collapse = ""), state$saved_source) &&
+        !isTRUE(state$confirm_close)) {
+      state$confirm_close <- TRUE
+      state$status <- "Unsaved changes. Close again to discard, or Ctrl+S to save."
+    } else state$quit <- TRUE
     return(state)
   }
-  before <- state$editor
+  state$confirm_close <- FALSE
+  if (isTRUE(state$script) && key == "f5") {
+    state$staged <- paste0(state$editor$chars, collapse = "")
+    state$quit <- TRUE
+    return(state)
+  }
+  if (ctrl && key == "s") { state$save <- TRUE; return(state) }
+  if ((ctrl && key %in% c("w", "f")) || key %in% c("f3", "f6", "f7")) {
+    state$searching <- TRUE
+    state$search_mode <- switch(key, f3 = "find_all", f6 = "replace", f7 = "replace_all", "find")
+    state$search_field <- "query"
+    state$query <- ""
+    state$editor$find_spans <- NULL
+    return(state)
+  }
+  if (ctrl && key == "n" && nzchar(state$query)) return(.function_editor_find(state))
+  if (action %in% c("undo", "redo")) {
+    state$editor <- .editor_undo(state$editor, redo = action == "redo")
+    state$status <- if (length(state$editor$overlay)) paste(state$editor$overlay, collapse = " ") else
+      if (action == "undo") "Undone." else "Redone."
+    return(state)
+  }
+  before <- state$editor$chars
   if (identical(event$type, "mouse") && !is.null(frame)) {
     if (event$key %in% c("wheelup", "wheeldown")) state$editor <- .function_editor_move(state$editor,
       frame$editor, if (event$key == "wheelup") -3L else 3L)
@@ -208,7 +230,7 @@
     direction <- if (action %in% c("up", "scroll_up", "history_previous")) -1L else 1L
     step <- if (action %in% c("scroll_up", "scroll_down")) max(1L, frame$editor_height - 1L) else 1L
     state$editor <- .function_editor_move(state$editor, frame$editor, direction * step)
-  } else if (action == "help") state$status <- paste0("Ctrl+S save; Ctrl+X close; Ctrl+Z undo; Ctrl+Y redo; Ctrl+W find; Ctrl+N next; Tab completes; ",
+  } else if (action == "help") state$status <- paste0("Ctrl+S save; Ctrl+X close; Ctrl+Z undo; Ctrl+Y redo; Ctrl+F find; F3 find all; F6 replace; F7 replace all; F4 reindent; Ctrl+N next; Tab completes; ",
     .editor_key_label(config, "function_help", "F1"), " function help.")
   else {
     local <- config
@@ -216,18 +238,14 @@
       chord <- .chord_from_parts(event$key, event$modifiers)
       local$key_lookup[[chord]] <- "newline"
     }
-    if (action == "history_search") state$status <- "Ctrl+W searches this function; Ctrl+N finds the next occurrence."
+    if (action == "history_search") state$status <- "Ctrl+F searches this editor; Ctrl+N finds the next occurrence."
     else {
       state$editor <- .editor_step(state$editor, event, history = character(), envir = envir, config = local)
       state$editor$action <- "edit"
       state$editor$search <- NULL
     }
   }
-  if (!identical(before$chars, state$editor$chars)) {
-    state$undo <- utils::tail(c(state$undo, list(before)), 100L)
-    state$redo <- list()
-    state$status <- ""
-  }
+  if (!identical(before, state$editor$chars)) state$status <- ""
   stopifnot("function editor must retain editable state" = identical(state$editor$action, "edit") &&
               state$editor$cursor >= 0L && state$editor$cursor <= length(state$editor$chars))
   state
@@ -255,20 +273,24 @@
   rows <- rep(.screen_paint(strrep(" ", width), "editor", config), height)
   text <- paste0(state$editor$chars, collapse = "")
   dirty <- !identical(text, state$saved_source)
-  if (header) rows[[1L]] <- .screen_paint(.screen_fit(paste0(" EDIT FUNCTION  ", name,
+  if (header) rows[[1L]] <- .screen_paint(.screen_fit(paste0(if (isTRUE(state$script)) " EDIT SCRIPT  " else " EDIT FUNCTION  ", name,
     if (dirty) "  [modified]" else "  [saved]"), width), "panel_header", config)
   indices <- header + seq_along(editor$lines)
   rows[indices] <- vapply(editor$lines, function(line)
     .screen_paint(.screen_fit(paste0(" ", line), width), "editor", config), character(1L))
   if (footer >= 2L) {
     current <- .editor_line(state$editor)
-    status <- if (state$searching) paste0("Find: ", state$query) else if (nzchar(state$status)) state$status else
+    status <- if (state$searching) paste0(if (state$search_field == "replacement") "Replace with: " else
+      paste0(state$search_mode, ": "), state[[state$search_field]], "  (Enter confirms; Esc cancels)") else
+      if (nzchar(state$status)) state$status else if (length(state$editor$signature)) state$editor$signature else
       paste0("Line ", current$row, "/", state$editor$line_count, "  Column ", state$editor$cursor - current$start + 1L,
-        "  Save replaces only ", name, " in this workspace; close discards unsaved edits.")
+        if (isTRUE(state$script)) "  Ctrl+S save; F5 stage script in console." else
+          paste0("  Save replaces only ", name, " in this workspace; close discards unsaved edits."))
     rows[[height - 1L]] <- .screen_paint(.screen_fit(paste0(" ", status), width), "status", config)
   }
   if (footer >= 1L) rows[[height]] <- .screen_paint(.screen_fit(paste0(" ", .footer_hints(
-    c("Ctrl+S" = "save", "Ctrl+X" = "close", "Ctrl+Z" = "undo", "Ctrl+W" = "find", "Ctrl+N" = "next",
+    c("Ctrl+S" = "save", "Ctrl+X" = "close", "Ctrl+Z" = "undo", "Ctrl+F" = "find", "F3" = "all", "F6/F7" = "replace", "F4" = "indent",
+      if (isTRUE(state$script)) c("F5" = "stage") else NULL,
       stats::setNames("docs", .editor_key_label(config, "function_help", "F1"))),
     config, max(1L, width - 1L))), width), "status", config)
   out <- list(lines = rows, cursor_row = header + editor$cursor_row,
@@ -287,14 +309,17 @@
 #' @return A record containing saved and dirty flags.
 #' @noRd
 .run_function_editor <- function(target, envir, config) {
-  stopifnot("target must identify a closure" = is.list(target) && typeof(target$fun) == "closure",
+  stopifnot("target must identify a closure or script" = is.list(target) &&
+    (typeof(target$fun) == "closure" || identical(target$kind, "script")),
             "envir must be an environment" = is.environment(envir),
             "config must be a console configuration" = inherits(config, "prismrepl_config"))
-  source <- .function_edit_source(target$fun)
-  stopifnot("function exceeds editor limits; increase max_paste or max_lines" =
+  script <- identical(target$kind, "script")
+  source <- if (script) target$source else .function_edit_source(target$fun)
+  stopifnot("source exceeds editor limits; increase max_paste or max_lines" =
               nchar(source, type = "bytes") <= config$max_paste &&
                 stringi::stri_count_fixed(source, "\n") + 1L <= config$max_lines)
   state <- .function_editor_state(source)
+  state$script <- script
   config$highlight_cache <- new.env(parent = emptyenv())
   session <- .viewer_start(config)
   on.exit(.viewer_finish(session, config), add = TRUE)
@@ -305,6 +330,8 @@
   frame <- NULL
   redraw <- TRUE
   saved <- FALSE
+  idle <- 0L
+  signature_pending <- TRUE
   repeat {
     if (redraw) {
       frame <- .function_editor_frame(state, target$name, config, size)
@@ -317,7 +344,18 @@
       redraw <- FALSE
     }
     event <- term_read(session$handle, 50L)
-    if (identical(event$type, "timeout")) next
+    if (identical(event$type, "timeout")) {
+      idle <- min(4L, idle + 1L)
+      if (idle == 4L && signature_pending && !state$searching) {
+        signature_pending <- FALSE
+        hint <- tryCatch(.editor_signature(state$editor, envir), error = function(e) NULL)
+        if (!identical(hint, state$editor$signature)) {
+          state$editor$signature <- hint
+          redraw <- TRUE
+        }
+      }
+      next
+    }
     dispatched <- .mouse_dispatch(event, frame, mouse, config)
     mouse <- dispatched$selection
     redraw <- isTRUE(dispatched$redraw)
@@ -326,6 +364,9 @@
     if (is.null(event)) next
     if (identical(event$type, "resize")) { size <- term_size(); previous <- NULL; redraw <- TRUE; next }
     state <- .function_editor_apply(state, event, config, envir, frame)
+    state$editor$signature <- NULL
+    idle <- 0L
+    signature_pending <- TRUE
     if (!is.null(state$editor$help_request)) {
       state$editor <- .editor_open_help(state$editor, config, session$handle)
       if (length(state$editor$overlay)) state$status <- paste(state$editor$overlay, collapse = " ")
@@ -336,18 +377,20 @@
     if (state$quit) break
     if (state$save) {
       text <- paste0(state$editor$chars, collapse = "")
-      result <- .function_edit_save(target, text, envir)
+      result <- if (script) .script_edit_save(target, text) else .function_edit_save(target, text, envir)
       if (result$ok) {
         saved <- TRUE
-        target$fun <- target$destination_before <- result$fun
-        target$local <- TRUE
+        if (script) target <- result$target else {
+          target$fun <- target$destination_before <- result$fun
+          target$local <- TRUE
+        }
         state$saved_source <- text
-        state$status <- paste0("Saved ", target$name, " in the workspace. Ctrl+X closes the editor.")
+        state$status <- paste0("Saved ", target$name, if (script) " to disk. Ctrl+X closes the editor." else " in the workspace. Ctrl+X closes the editor.")
       } else state$status <- paste0("Not saved: ", gsub("[\r\n]", " ", result$error))
     }
     redraw <- TRUE
   }
-  out <- list(saved = saved, dirty = !identical(paste0(state$editor$chars, collapse = ""), state$saved_source), name = target$name)
+  out <- list(saved = saved, dirty = !identical(paste0(state$editor$chars, collapse = ""), state$saved_source), name = target$name, staged = state$staged)
   stopifnot("editor result must report save and unsaved changes" = .is_flag(out$saved) && .is_flag(out$dirty))
   out
 }

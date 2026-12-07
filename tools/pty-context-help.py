@@ -132,6 +132,17 @@ def exercise(mode):
         )
         send(bootstrap + "\n")
         ready_editor()
+        # An idle signature, undo and redo must work through the actual native
+        # key parser, in both full-screen and inline layouts.
+        send("\x1b[200~f(\x1b[201~")
+        wait_for("f([x])")
+        send("\x1a")
+        wait_until(lambda: "".join(model.cells[model.row]).strip() == "r>" and
+                   "f([x])" not in model.text(), "undo removes draft and signature")
+        send("\x19")
+        wait_for("f([x])")
+        send("\x1a")
+        ready_editor()
         draft = '`cafe\u0301` <- "漢字"\nbase::mean(c(2, 4))'
         send("\x1b[200~" + draft + "\x1b[201~")
         wait_for("base::mean(c(2, 4))")

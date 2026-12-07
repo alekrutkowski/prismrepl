@@ -324,6 +324,14 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file(),
       view_object(get(args[1L], envir, inherits = FALSE), cfg, label = args[1L])
     },
     edit = { need(1L); .edit_function_command(args[[1L]], envir, cfg) },
+    open = {
+      need(1L)
+      result <- .run_function_editor(.script_edit_target(args[[1L]], cfg), envir, cfg)
+      if (.is_text(result$staged)) state$initial <- result$staged
+      if (result$dirty) .emit("Unsaved script edits discarded.", "muted", cfg)
+    },
+    import = .import_command(parsed$raw, state, envir),
+    models = .models_command(args, envir, cfg),
     rm = .batch_action("objects", args, state, envir),
     packages = .tui_table(loaded_packages(), "Packages and namespaces", cfg),
     detach = .batch_action("packages", args, state, envir),

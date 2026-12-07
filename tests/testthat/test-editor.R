@@ -320,7 +320,7 @@ test_that("shortcut, recall and completion insertions all enforce input limits",
   apply <- function(state, event, history = character(), envir = .GlobalEnv)
     .editor_step(state, event, history, envir, config)
   cases <- list(editor_event("j", modifiers = "ctrl"), editor_event("m", modifiers = "alt"),
-    editor_event("y", modifiers = "ctrl"))
+    editor_event("y", modifiers = "alt"))
   invisible(lapply(cases, function(event) {
     state <- .editor_state("x")
     state$kill <- "over-limit"

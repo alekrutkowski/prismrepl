@@ -422,7 +422,7 @@
   if (is.na(id)) id <- match(command, catalog$alias)
   command <- if (!is.na(id)) catalog$id[[id]] else command
   offset <- leading + as.integer(delimiter) + attr(delimiter, "match.length") - 1L
-  if (command %in% c("source", "cd", "files"))
+  if (command %in% c("source", "cd", "files", "open"))
     return(.complete_command_path(before, offset, cursor, command == "cd", limit))
   args <- substr(before, offset + 1L, cursor)
   if (command == "install" && .install_path_input(args, completing = TRUE)) {
@@ -445,7 +445,7 @@
       c(index$names, "--refresh")
     },
     detach = sub("^package:", "", search()[startsWith(search(), "package:")]),
-    view = ls(envir, all.names = TRUE), objects = ls(envir, all.names = TRUE),
+    view = ls(envir, all.names = TRUE), models = ls(envir, all.names = TRUE), objects = ls(envir, all.names = TRUE),
     rm = ls(envir, all.names = TRUE), edit = .completion_names(envir),
     theme = c("auto", repl_themes()), status = c("process_memory", "directory", "git", "objects", "packages", "memory", "none"),
     ui = c("fullscreen", "inline"), sidebar = c("on", "off"), mouse = c("on", "off"),

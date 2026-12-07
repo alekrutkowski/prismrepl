@@ -28,12 +28,16 @@ test_that("the opt-in startup wrapper delegates the normal profile without launc
   explicit_result <- run_profile(project, explicit)
   missing_result <- run_profile(project, file.path(root, "missing.R"))
   recursive_result <- run_profile(project, wrapper)
-  normal_result <- run_profile(project, profile = "")
+  # An empty variable disables profile loading on POSIX. An unset variable
+  # instead selects .Rprofile in the project or home directory. withr's NA
+  # explicitly unsets it while restoring the caller's environment on exit.
+  normal_result <- run_profile(project, profile = NA_character_)
+  normal_home <- run_profile(empty, profile = NA_character_)
   invisible(lapply(list(project_result, home_result, explicit_result, missing_result,
-                         recursive_result, normal_result), function(result) {
+                         recursive_result, normal_result, normal_home), function(result) {
     expect_identical(result$status, 0L, info = paste(result$stdout, result$stderr))
     expect_match(result$stdout, "INTERACTIVE=FALSE", fixed = TRUE)
-    expect_false(grepl("prismrepl 0.6.", result$stdout, fixed = TRUE))
+    expect_false(grepl("prismrepl [0-9]+[.][0-9]+", result$stdout))
   }))
   expect_match(project_result$stdout, "PROBE=project", fixed = TRUE)
   expect_match(home_result$stdout, "PROBE=home", fixed = TRUE)
@@ -44,4 +48,10 @@ test_that("the opt-in startup wrapper delegates the normal profile without launc
   expect_match(recursive_result$stdout, "PROBE=none", fixed = TRUE)
   expect_match(recursive_result$stderr, "cannot source itself", fixed = TRUE)
   expect_match(normal_result$stdout, "PROBE=project", fixed = TRUE)
+  expect_match(normal_home$stdout, "PROBE=home", fixed = TRUE)
+  if (.Platform$OS.type != "windows") {
+    disabled_result <- run_profile(project, profile = "")
+    expect_identical(disabled_result$status, 0L)
+    expect_match(disabled_result$stdout, "PROBE=none", fixed = TRUE)
+  }
 })

@@ -1,8 +1,10 @@
 Package: prismrepl
 Title: Snappy and Rich Terminal Console
-Version: 0.6.10
+Version: 0.7.0.9005
 Authors@R: person("Alek", "Rutkowski", email = "alek.rutkowski@gmail.com",
     role = c("aut", "cre", "cph"))
+Author: Alek Rutkowski [aut, cre, cph]
+Maintainer: Alek Rutkowski <alek.rutkowski@gmail.com>
 Description: Provides an opt-in interactive console with multiline editing,
     syntax highlighting, completion, searchable history, object inspection,
     documentation browsing, and readable condition traces. A small native
@@ -23,7 +25,10 @@ Depends: R (>= 4.5.0)
 Imports: cli (>= 3.6.0), processx (>= 3.8.0), rlang (>= 1.1.5),
     stringi (>= 1.7.0),
     utf8 (>= 1.2.0), methods, stats, utils, tools
-Suggests: testthat (>= 3.2.0), withr, roxygen2, rcmdcheck, remotes, later (>= 1.4.6)
+Suggests: testthat (>= 3.2.0), withr, roxygen2, rcmdcheck, remotes, later (>= 1.4.6),
+    data.table, openxlsx2, readxl, jsonlite, xml2, yaml, RcppTOML,
+    haven, R.utils, fixest
+Enhances: arrow, fst, qs2, readODS, foreign
 Config/testthat/edition: 3
 Roxygen: list(markdown = TRUE)
 NeedsCompilation: yes

@@ -200,6 +200,27 @@ try {
     Wait-PrismText 'CTRLJ_40'
     Wait-PrismText 'CTRLJ_SECOND_2'
 
+    # Undo a deliberately invalid second paste and verify actual evaluation.
+    $journalOffset = $session.Snapshot().Length
+    $session.Send("$esc[200~" + 'cat(paste0("JOURNAL_", 6 * 7, "\n"))' + "$esc[201~")
+    Start-Sleep -Milliseconds 100
+    $session.Send("$esc[200~" + ' unexpected_token' + "$esc[201~")
+    Start-Sleep -Milliseconds 100
+    $session.Send([string][char]26)
+    Start-Sleep -Milliseconds 100
+    $session.Send("`r")
+    Wait-PrismText 'JOURNAL_42' $journalOffset
+    # Redo a removed expression via the native Ctrl+Y key path.
+    $journalOffset = $session.Snapshot().Length
+    $session.Send("$esc[200~" + 'cat(paste0("REDO_", 21 * 2, "\n"))' + "$esc[201~")
+    Start-Sleep -Milliseconds 100
+    $session.Send([string][char]26)
+    Start-Sleep -Milliseconds 100
+    $session.Send([string][char]25)
+    Start-Sleep -Milliseconds 100
+    $session.Send("`r")
+    Wait-PrismText 'REDO_42' $journalOffset
+
     # Cancel an incomplete expression, then confirm the console remains usable.
     $session.Send('this_must_not_run(' + [char]3)
     Start-Sleep -Milliseconds 150

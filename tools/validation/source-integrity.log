@@ -1,6 +1,4 @@
-PASS: both 0.6.9 SHA256 checksums match
-PASS: prior tarball and ZIP package sources equal (138 files)
-PASS: new tarball contains 142 expected source files; exact byte comparison
-PASS: native sources and NAMESPACE unchanged
-PASS: 24 Python scripts and two workflow YAML files parse
-R CMD build, testthat, actual installation and terminal integration not executed.
+0.7.0.9005: 155 package files, USTAR source-format archive.
+Changed package files: DESCRIPTION, inst/doc/guide.md, tests/testthat/test-enhancement-imports.R.
+All R and native C sources byte-identical to 0.7.0.9004.
+R-generated Packaged metadata absent; rebuild with R CMD build.

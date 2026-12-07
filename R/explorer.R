@@ -70,7 +70,7 @@
   dims <- attr(x, "dim", exact = TRUE)
   n <- if (is.environment(x) || isS4(x)) NA_real_ else as.double(length(.explorer_raw(x)))
   if (is.list(x) && !isS4(x) && inherits(x, "data.frame"))
-    dims <- c(length(attr(x, "row.names", exact = TRUE)), n)
+    dims <- c(base::.row_names_info(x, 2L), n)
   bytes <- if (sizes) tryCatch(as.double(utils::object.size(x)), error = function(e) NA_real_) else NA_real_
   shape <- if (length(dims)) paste(dims, collapse = " x ") else if (!is.na(n)) paste0("length ", n) else ""
   out <- list(type = type, class = .explorer_text(paste(cls, collapse = "/")), length = n,
@@ -209,6 +209,7 @@
   out <- list(value = x, label = .explorer_text(label), limit = as.integer(limit),
     view = if (.explorer_leaf(x)) "preview" else "children", query = filter,
     offset = 0L, cursor = 1L, top = 1L, show_sizes = sizes,
+    column_offset = 0L, sort_column = 0L, sort_desc = FALSE, filter_column = 0L, summary = FALSE,
     meta = .explorer_meta(x, sizes = TRUE), cache = cache)
   stopifnot("new explorer nodes must start at their first child" = out$cursor == 1L && out$offset == 0L)
   out
@@ -452,15 +453,18 @@
 #' @noRd
 .explorer_content <- function(node, width) {
   stopifnot("node must be a list" = is.list(node), "width must be positive" = .is_count(width, 1L))
-  key <- list(node$view, node$query, node$offset, width, node$show_sizes, node$cache$size_revision)
+  key <- list(node$view, node$query, node$offset, width, node$show_sizes, node$cache$size_revision,
+    node$column_offset, node$sort_column, node$sort_desc, node$filter_column, node$summary)
   if (identical(node$cache$content_key, key)) return(node$cache$content)
   out <- if (node$view == "preview") {
     selection <- .explorer_preview_load(node)
-    lines <- .explorer_preview(node$value, width, node$limit, node$offset,
-      selection = selection, query = node$query)
-    list(lines = lines, records = seq_along(lines), heading = if (.explorer_leaf(node$value))
+    lines <- if (isTRUE(node$summary) && !is.null(selection) && selection$spec$kind == "table")
+      .table_summary_lines(node, selection$spec, width) else
+      .explorer_preview(node$value, width, node$limit, node$offset, selection = selection, query = node$query)
+    list(lines = lines, records = seq_along(lines), heading = if (isTRUE(node$summary)) "Column profiles (all rows)" else if (.explorer_leaf(node$value))
       "Atomic value: no further children" else if (is.null(selection))
         "Bounded preview text; custom methods are not called" else
+          if (node$filter_column > 0L) paste0("Underlying values; filter column ", node$filter_column) else
           "Underlying values; filter checks every row and column",
       matches = if (nzchar(node$query)) .panel_matches(lines, node$query) else NULL)
   } else if (node$view == "children" && .explorer_leaf(node$value)) {
@@ -503,6 +507,9 @@
       "Atomic vectors open as Preview leaves; opening them never creates element children.",
       "Attributes remain inspectable; [ / ] pages through matching rows or atomic values.",
       "Preview filters are literal and case-insensitive; Ctrl+U clears the query.",
+      "Tables: h/l browse columns; s/S sort the first visible column ascending/descending; u clears sorting.",
+      "f filters the first visible column; use >=, <=, >, <, ==, != with a number, is.na, !is.na, or literal text.",
+      "m toggles column profiles (all rows). Large searches apply only when you press Enter.",
       "Tables search every row and column, including values beyond the visible batch.",
       "Primitive values are searched before display clipping; list cells use safe summaries.",
       "Other objects filter their bounded preview text without calling custom methods.",
@@ -534,12 +541,13 @@
   leaf <- node$view != "attributes" && .explorer_leaf(node$value)
   preview <- if (node$view == "preview") .explorer_preview_load(node) else NULL
   pageable <- !is.null(preview) && preview$matched > node$limit
-  hint_key <- list(config$keybindings, width, config$theme$colors, config$color, leaf, pageable, node$view)
+  hint_key <- list(config$keybindings, width, config$theme$colors, config$color, leaf, pageable, node$view, if (is.null(preview)) "" else preview$spec$kind)
   if (!identical(node$cache$hint_key, hint_key)) {
     hints <- if (node$view == "preview" || leaf) stats::setNames(
-      c("parent", "view", "filter", if (pageable) "batch", "keys", "close"),
+      c("parent", "view", "filter", if (!is.null(preview) && preview$spec$kind == "table") c("columns", "sort", "profiles"),
+        if (pageable) "batch", "keys", "close"),
       c(.viewer_keys(config, "left"), .viewer_keys(config, "complete"), "/",
-        if (pageable) "[/]", .viewer_keys(config, "help"), "q")) else
+        if (!is.null(preview) && preview$spec$kind == "table") c("h/l", "s/S", "m"), if (pageable) "[/]", .viewer_keys(config, "help"), "q")) else
       stats::setNames(c("open", "parent", "view", "filter", "keys", "close"),
         c(.viewer_keys(config, "submit"), .viewer_keys(config, "left"), .viewer_keys(config, "complete"),
           "/", .viewer_keys(config, "help"), "q"))
@@ -590,10 +598,11 @@
           if (nzchar(node$query)) paste0(" (", preview$total, " total) matching '", node$query, "'") else "") else
             paste0("Preview line ", node$cursor, "/", length(content$lines),
               if (nzchar(node$query)) paste0(" matching '", node$query, "' (bounded text)") else "")
+  if (isTRUE(node$summary)) footer <- "Profiles use all rows; h/l change columns; m returns to data."
   if (nzchar(state$status)) footer <- state$status
   caption <- if (state$searching) paste0(style_text(
-    if (node$view == "preview") "Filter values: " else "Filter names: ", "accent", config$theme, config$color),
-    node$query, node$cache$filter_hint) else node$cache$caption
+    if (isTRUE(state$deferred)) "Filter (Enter to scan): " else if (node$view == "preview") "Filter values: " else "Filter names: ", "accent", config$theme, config$color),
+    if (isTRUE(state$deferred)) state$pending_query else node$query, node$cache$filter_hint) else node$cache$caption
   frame <- .panel_frame(content$lines, title, config, size, cursor = min(active), top = top,
     caption = caption, footer = footer, cache = node$cache$frames, header = headers,
     active_rows = if (state$help) integer() else active,
@@ -641,31 +650,80 @@
     return(state)
   }
   if (state$searching) {
+    deferred <- isTRUE(state$deferred)
+    query <- if (deferred) state$pending_query else node$query
     if (key == "escape" || (ctrl && key == "c")) {
       node[names(state$search_before)] <- state$search_before
       state$searching <- FALSE
+      state$deferred <- FALSE
       state$stack[[depth]] <- node
       return(state)
-    } else if (key == "enter") state$searching <- FALSE
-    else if (key == "backspace") node$query <- paste(utils::head(
-      stringi::stri_split_boundaries(node$query, type = "character")[[1L]], -1L), collapse = "")
-    else if (ctrl && identical(event$key, "u")) node$query <- ""
-    else if (event$type %in% c("text", "paste")) node$query <- substr(paste0(node$query,
+    } else if (key == "enter") {
+      state$searching <- FALSE
+      state$deferred <- FALSE
+      node$query <- query
+      node$filter_column <- state$search_column
+    } else if (key == "backspace") query <- paste(utils::head(.editor_graphemes(query), -1L), collapse = "")
+    else if (ctrl && identical(event$key, "u")) query <- ""
+    else if (event$type %in% c("text", "paste")) query <- substr(paste0(query,
       gsub("[\r\n\t]", " ", .safe_text(text))), 1L, 200L)
+    if (deferred && state$searching) {
+      state$pending_query <- query
+      return(state)
+    }
+    node$query <- query
+    node$filter_column <- state$search_column
     node$offset <- 0L
     node$cursor <- node$top <- 1L
     state$stack[[depth]] <- node
     return(state)
   }
   if (key == "help") { state$help <- TRUE; state$help_top <- 1L; return(state) }
-  if (identical(event$type, "paste")) {
+  start_filter <- function(state, node, column = 0L, query = "") {
     state$searching <- TRUE
-    state$search_before <- node[c("query", "offset", "cursor", "top")]
-    node$query <- substr(gsub("[\r\n\t]", " ", .safe_text(text)), 1L, 200L)
-    node$offset <- 0L
-    node$cursor <- node$top <- 1L
+    state$search_before <- node[c("query", "offset", "cursor", "top", "filter_column")]
+    state$search_column <- column
+    state$deferred <- .table_defer_filter(node)
+    state$pending_query <- query
+    if (!state$deferred) {
+      node$query <- query
+      node$filter_column <- column
+      node$offset <- 0L
+      node$cursor <- node$top <- 1L
+    }
     state$stack[[depth]] <- node
-    return(state)
+    state
+  }
+  if (identical(event$type, "paste")) return(start_filter(state, node, query = substr(
+    gsub("[\r\n\t]", " ", .safe_text(text)), 1L, 200L)))
+  if (node$view == "preview" && text %in% c("h", "l", "s", "S", "u", "m", "f")) {
+    preview <- .explorer_preview_load(node)
+    if (!is.null(preview) && preview$spec$kind == "table" && preview$spec$columns > 0L) {
+      column <- node$column_offset + 1L
+      if (text == "f") return(start_filter(state, node, column))
+      if (text %in% c("h", "l")) node$column_offset <- max(0L, min(preview$spec$columns - 1L,
+        node$column_offset + if (text == "h") -1L else 1L))
+      if (text %in% c("s", "S")) {
+        value <- .table_scalar_column(preview$spec, column)
+        if (is.null(value) || !typeof(value) %in% c("logical", "integer", "double", "character"))
+          state$status <- "This column cannot be sorted safely." else {
+          node$sort_column <- column
+          node$sort_desc <- text == "S"
+          node$offset <- 0L
+        }
+      }
+      if (text == "u") {
+        node$sort_column <- 0L
+        node$sort_desc <- FALSE
+        node$cache$preview_order <- NULL
+        node$cache$preview_order_key <- NULL
+        node$offset <- 0L
+      }
+      if (text == "m") node$summary <- !isTRUE(node$summary)
+      node$cursor <- node$top <- 1L
+      state$stack[[depth]] <- node
+      return(state)
+    }
   }
   if (identical(text, "s") && node$view != "preview") {
     node$show_sizes <- !node$show_sizes
@@ -692,21 +750,15 @@
     node$cursor <- node$top <- 1L
     node$offset <- 0L
     node$query <- ""
+    node$filter_column <- 0L
+    node$summary <- FALSE
     state$stack[[depth]] <- node
     return(state)
   }
-  if (identical(text, "/")) {
-    state$searching <- TRUE
-    state$search_before <- node[c("query", "offset", "cursor", "top")]
-    node$query <- ""
-    node$offset <- 0L
-    node$cursor <- node$top <- 1L
-    state$stack[[depth]] <- node
-    return(state)
-  }
+  if (identical(text, "/")) return(start_filter(state, node))
   data <- if (node$view != "preview") .explorer_load(node) else NULL
   preview <- if (node$view == "preview") .explorer_preview_load(node) else NULL
-  preview_total <- if (is.null(preview)) 0L else preview$matched
+  preview_total <- if (is.null(preview) || isTRUE(node$summary)) 0L else preview$matched
   preview_width <- if (is.list(node$cache$content_key)) node$cache$content_key[[4L]] else 80L
   count <- if (is.null(data)) {
     length(.explorer_content(node, preview_width)$lines)

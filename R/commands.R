@@ -10,6 +10,7 @@
     c("docs", ":docs PACKAGE", "ds", "Discover", "Browse an installed package's documentation index.", ":docs "),
     c("objects", ":objects [TEXT]", "o", "Workspace", "Explore workspace bindings, optionally filtering their names.", ":objects "),
     c("view", ":view NAME", "v", "Workspace", "Inspect an object's structure, values, attributes and slots.", ":view "),
+    c("models", ":models NAME [NAME ...]", "mo", "Workspace", "Compare fitted regression models, coefficients, confidence intervals and fit statistics.", ":models "),
     c("edit", ":edit NAME", "ed", "Workspace", "Edit a function in a small editor; validate and save explicitly with Ctrl+S.", ":edit "),
     c("rm", ":rm [NAME ...]", "r", "Workspace", "Remove named objects, or select a batch interactively.", ":rm "),
     c("packages", ":packages", "p", "Packages", "List attached packages and loaded namespaces.", ":packages"),
@@ -18,6 +19,8 @@
     c("install", ":install PACKAGE ... | ARCHIVE", "i", "Packages", "Install repository packages or one local package archive. Tab completes names or paths; --refresh refreshes the CRAN index.", ":install "),
     c("installgh", ":installgh USER/REPO", "ig", "Packages", "Install a GitHub package with remotes::install_github(); no quotes needed.", ":installgh "),
     c("files", ":files [PATH]", "f", "Files", "Browse directories and preview text files; stage a source command for an R script.", ":files "),
+    c("open", ":open PATH", "op", "Files", "Open or create an R script in the lightweight editor.", ":open "),
+    c("import", ":import PATH [PATH ...]", "im", "Files", "Import pasted local data paths using format-specific readers; keep filename extensions in object names.", ":import "),
     c("source", ":source PATH", "so", "Files", "Run an R script in this workspace. Unquoted path spaces and single backslashes are preserved.", ":source "),
     c("cd", ":cd [PATH]", "c", "Files", "Change working directory; with no path, show the current directory like :pwd.", ":cd "),
     c("pwd", ":pwd", "pw", "Files", "Show the current working directory.", ":pwd"),
@@ -96,10 +99,10 @@
   cmd <- if (!is.null(custom)) custom$name else if (is.na(index)) name else registry$id[[index]]
   raw <- if (length(parts) >= 3L) parts[[3L]] else ""
   if (cmd != "shell") raw <- trimws(raw)
-  path_command <- cmd %in% c("source", "cd", "files") ||
+  path_command <- cmd %in% c("source", "cd", "files", "open") ||
     (cmd == "install" && .install_path_input(raw))
   args <- if (!is.null(custom)) .custom_command_arguments(raw, custom$parameters) else
-    if (!nzchar(raw)) character() else if (cmd == "shell") raw else if (path_command) .command_path(raw) else
+    if (!nzchar(raw)) character() else if (cmd %in% c("shell", "import")) raw else if (path_command) .command_path(raw) else
     scan(text = raw, what = character(), quiet = TRUE, quote = "\"'`", comment.char = "", allowEscapes = FALSE)
   out <- list(command = cmd, args = args, raw = raw)
   stopifnot("parsed command must contain literal arguments" = .is_text(out$command) &&

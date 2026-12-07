@@ -8,20 +8,27 @@
   dataframe <- is.list(x) && !isS4(x) && inherits(x, "data.frame")
   kind <- if (dataframe || (!isS4(x) && is.atomic(raw) && length(dims) == 2L)) "table"
     else if (.explorer_leaf(x)) "vector" else "text"
-  count <- if (dataframe) length(attr(x, "row.names", exact = TRUE)) else
+  count <- if (dataframe) base::.row_names_info(x, 2L) else
     if (kind == "table") dims[[1L]] else if (kind == "vector") length(raw) else 0L
   columns <- if (dataframe) lapply(raw, .explorer_raw) else NULL
   names <- if (dataframe) attr(x, "names", exact = TRUE) else {
     dn <- attr(x, "dimnames", exact = TRUE)
     if (kind == "table" && length(dn) >= 2L) dn[[2L]] else attr(x, "names", exact = TRUE)
   }
-  row_names <- if (dataframe) attr(x, "row.names", exact = TRUE) else {
+  row_names <- if (dataframe) {
+    rn <- base::.row_names_info(x, 0L)
+    if (length(rn) == 2L && is.na(rn[[1L]])) NULL else rn
+  } else {
     dn <- attr(x, "dimnames", exact = TRUE)
     if (kind == "table" && length(dn)) dn[[1L]] else NULL
   }
   out <- list(kind = kind, raw = raw, count = count,
     columns = if (dataframe) length(raw) else if (kind == "table") dims[[2L]] else 1L,
     dataframe = dataframe, values = columns, names = names, row_names = row_names,
+    classes = if (dataframe) lapply(raw, function(v) {
+      cls <- attr(v, "class", exact = TRUE)
+      if (is.null(cls)) typeof(v) else cls
+    }) else NULL,
     templates = if (dataframe) lapply(raw, .explorer_template) else .explorer_template(x))
   stopifnot("preview kind must be recognized" = out$kind %in% c("table", "vector", "text"),
     "preview row count must be nonnegative" = .is_count(out$count),
@@ -157,21 +164,37 @@
   }
   if (identical(spec$kind, "text")) return(NULL)
   matches <- NULL
+  filter_column <- if (is.null(node$filter_column)) 0L else node$filter_column
   if (nzchar(node$query)) {
     previous <- node$cache$preview_query
-    if (identical(previous, node$query)) matches <- node$cache$preview_matches else {
-      candidates <- if (!is.null(previous) && nzchar(previous) && startsWith(node$query, previous))
+    same_column <- identical(node$cache$preview_filter_column, filter_column)
+    if (same_column && identical(previous, node$query)) matches <- node$cache$preview_matches else {
+      candidates <- if (same_column && !is.null(previous) && nzchar(previous) && startsWith(node$query, previous))
         node$cache$preview_matches else NULL
-      matches <- .explorer_preview_matches(spec, node$query, candidates)
+      matches <- if (filter_column > 0L) .table_column_matches(spec, filter_column, node$query) else
+        .explorer_preview_matches(spec, node$query, candidates)
+      node$cache$preview_filter_column <- filter_column
       node$cache$preview_query <- node$query
       node$cache$preview_matches <- matches
     }
   }
-  matched <- if (nzchar(node$query)) length(matches) else spec$count
+  sort_column <- if (is.null(node$sort_column)) 0L else node$sort_column
+  if (sort_column > 0L && spec$kind == "table") {
+    key <- list(node$query, filter_column, sort_column, node$sort_desc)
+    if (!identical(node$cache$preview_order_key, key)) {
+      node$cache$preview_order <- .table_order(spec, sort_column, isTRUE(node$sort_desc), matches)
+      node$cache$preview_order_key <- key
+    }
+    matches <- node$cache$preview_order
+  }
+  indexed <- nzchar(node$query) || sort_column > 0L
+  matched <- if (indexed) length(matches) else spec$count
   offset <- min(node$offset, max(0L, matched - 1L))
   positions <- if (matched) offset + seq_len(min(node$limit, matched - offset)) else integer()
   out <- list(spec = spec, total = spec$count, matched = matched, offset = offset,
-    indices = if (nzchar(node$query)) matches[positions] else positions)
+    indices = if (indexed) matches[positions] else positions,
+    column_offset = if (is.null(node$column_offset)) 0L else node$column_offset,
+    sort_column = sort_column, sort_desc = isTRUE(node$sort_desc), filter_column = filter_column)
   stopifnot("loaded preview rows must be bounded" = length(out$indices) <= node$limit &&
     all(out$indices >= 1L & out$indices <= out$total))
   out
@@ -209,11 +232,14 @@
   row_labels <- .explorer_preview_labels(spec, indices)
   row_width <- min(max(5L, nchar(as.character(spec$count)), .panel_cells(row_labels)),
     max(5L, width %/% 3L))
-  nc <- min(8L, spec$columns, max(1L, (width - row_width - 1L) %/% 10L))
-  columns <- seq_len(nc)
+  start <- min(max(0L, spec$columns - 1L), if (is.null(selection$column_offset)) 0L else selection$column_offset)
+  nc <- min(8L, spec$columns - start, max(1L, (width - row_width - 1L) %/% 10L))
+  columns <- start + seq_len(nc)
   labels <- if (is.null(spec$names)) paste0("V", columns) else spec$names[columns]
   labels[is.na(labels)] <- "<NA>"
   labels <- .explorer_text(labels)
+  sorted <- match(selection$sort_column, columns, nomatch = 0L)
+  if (length(sorted) && sorted) labels[[sorted]] <- paste0(labels[[sorted]], if (isTRUE(selection$sort_desc)) " v" else " ^")
   cell_width <- max(4L, (width - row_width - 1L) %/% max(1L, nc) - 1L)
   heading <- paste0(.explorer_fit("Row", row_width), " ",
     paste(.explorer_fit(labels, cell_width), collapse = " "))
@@ -222,7 +248,8 @@
   body <- if (length(indices)) paste0(.explorer_fit(row_labels, row_width), " ",
     if (length(values)) do.call(paste, c(values, sep = " ")) else "") else "(No matching rows)"
   out <- c(heading, body, paste0("Showing ", length(indices), " of ", spec$count,
-    " rows; ", nc, " of ", spec$columns, " columns. Filters check all columns."))
+    " rows; columns ", if (nc) start + 1L else 0L, "-", start + nc, " of ", spec$columns,
+    if (isTRUE(selection$filter_column > 0L)) paste0(". Filter: column ", selection$filter_column, ".") else ". Filters check all columns."))
   stopifnot("table output must contain safe text" = is.character(out) && !anyNA(out))
   out
 }

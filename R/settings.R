@@ -131,7 +131,8 @@ repl_keybindings <- function(overrides = NULL) {
   line_start = "Home", line_end = "End", buffer_start = c("Ctrl+A", "Ctrl+Home"),
   buffer_end = c("Ctrl+E", "Ctrl+End"), history_previous = "Ctrl+P", history_next = "Ctrl+N",
   up = "Up", down = "Down", kill_start = "Ctrl+U", kill_end = "Ctrl+K",
-  kill_word = "Ctrl+W", yank = "Ctrl+Y", history_search = "Ctrl+R", function_help = "F1", help = "F2",
+  kill_word = "Ctrl+W", yank = "Alt+Y", undo = "Ctrl+Z", redo = "Ctrl+Y",
+  reindent = "F4", history_search = "Ctrl+R", function_help = "F1", help = "F2",
   escape = "Escape", redraw = "Ctrl+L", scroll_up = "PageUp", scroll_down = "PageDown",
   scroll_line_up = "Alt+Up", scroll_line_down = "Alt+Down")
 
@@ -256,6 +257,8 @@ repl_keybindings <- function(overrides = NULL) {
     up = "Move up, or recall history at the first line.", down = "Move down, or recall history at the last line.",
     kill_start = "Cut to the start of this line.", kill_end = "Cut to the end of this line.",
     kill_word = "Cut the previous word.", yank = "Paste the last cut text.",
+    undo = "Undo the last text edit.", redo = "Redo the last undone edit.",
+    reindent = "Reindent the R buffer without executing it.",
     history_search = "Search previous expressions; repeat to cycle matches.",
     function_help = "Open documentation for the function name under the cursor.",
     help = "Open the shortcut cheatsheet.",
@@ -321,6 +324,9 @@ repl_keybindings <- function(overrides = NULL) {
         overrides$help <- if ("F2" %in% occupied) character() else "F2"
         overrides$function_help <- "F1"
       }
+      # Migrate the former default yank chord, without overriding an explicit redo binding.
+      if (!"redo" %in% names(overrides) && identical(overrides$yank, "Ctrl+Y"))
+        overrides$yank <- "Alt+Y"
       result$keybindings <- repl_keybindings(overrides)
     }
     result
