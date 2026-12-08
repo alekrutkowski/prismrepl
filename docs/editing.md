@@ -27,10 +27,10 @@ text without executing it; review pasted code before pressing <kbd>Enter</kbd>.
 | <kbd>Ctrl+A</kbd> / <kbd>Ctrl+E</kbd>        | Move to the beginning / end of the expression             |
 | <kbd>Ctrl+K</kbd> / <kbd>Ctrl+U</kbd>        | Cut to line end / line start                              |
 | <kbd>Ctrl+W</kbd> / <kbd>Alt+Y</kbd>         | Cut previous word / reinsert the last cut                 |
-| <kbd>Alt+U</kbd>                            | Clear the entire draft (undo with Ctrl+Z)                 |
-| <kbd>Alt+V</kbd> / <kbd>Ctrl+V</kbd>        | Insert clipboard text without submitting                  |
+| <kbd>Alt+U</kbd>                             | Clear the entire draft (undo with Ctrl+Z)                 |
+| <kbd>Alt+V</kbd> / <kbd>Ctrl+V</kbd>         | Insert clipboard text without submitting                  |
 | <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd>        | Undo / redo the current text buffer                       |
-| <kbd>F4</kbd>                                | Reindent the current R buffer                            |
+| <kbd>F4</kbd>                                | Reindent the current R buffer                             |
 | <kbd>Ctrl+C</kbd>                            | Cancel pending input; during evaluation, interrupt R      |
 | <kbd>Ctrl+D</kbd>                            | Exit on empty input; otherwise delete forward             |
 | <kbd>Ctrl+Shift+M</kbd> or <kbd>Alt+M</kbd>  | Insert the selected pipe operator                         |
@@ -98,6 +98,11 @@ Both shortcuts can be saved with `:bind function_help F1` and `:bind help F2`.
 Existing saved default F1-cheatsheet mappings migrate to this arrangement;
 custom assignments are retained. `:keys` is always available to inspect or
 change the effective mappings.
+
+For idle-time argument hints (and how to disable them), see
+[live function signatures](new-features.md#live-function-signatures).
+For shared undo limits and formatting behavior, see
+[shared editing](new-features.md#shared-editing).
 
 ### Matching pairs and rainbow colors
 
@@ -226,57 +231,57 @@ without staging anything. <kbd>Ctrl+U</kbd> clears the query. **<kbd>Tab</kbd> s
 logical groups and alphabetical order**, while retaining the selected command
 when possible. You can start with a filter, for example `:h package`.
 
-The table below is the complete reference for all 45 built-in commands. It uses
+The table below lists all 45 built-in commands. It uses
 the default `:` prefix; substitute any supported prefix, such as `/help`. Aliases
 mean exactly the same thing as their full command names; collisions use two letters.
 
-| Command                         | Alias | Group              | Purpose                                                                                                                 |
-| ------------------------------- | ----- | ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `:help [TEXT]`                  | `:h`  | Discover           | Search commands and descriptions; choose one to place it in the input for approval.                                     |
-| `:keys`                         | `:k`  | Discover           | Browse shortcuts; <kbd>Enter</kbd> places the selected :bind command in the input.                                      |
-| `:commands [TEXT]`              | `:co` | Discover           | Browse your saved custom R-function commands; choose one to place it in the input.                                      |
-| `:doc TOPIC [PACKAGE]`          | `:d`  | Discover           | Read styled function documentation; also ?mean or ?stats::lm.                                                           |
-| `:docs PACKAGE`                 | `:ds` | Discover           | Browse an installed package's documentation index.                                                                      |
-| `:objects [TEXT]`               | `:o`  | Workspace          | Explore workspace bindings, optionally filtering their names.                                                           |
-| `:view NAME`                    | `:v`  | Workspace          | Inspect an object's structure, values, attributes and slots.                                                            |
-| `:edit NAME`                    | `:ed` | Workspace          | Edit a function in a small editor; validate and save explicitly with <kbd>Ctrl+S</kbd>.                                 |
-| `:open PATH`                    | `:op` | Files              | Open or create an R script for editing. |
-| `:models NAME [NAME ...]`       | `:mo` | Workspace          | Inspect and compare regression models. |
-| `:rm [NAME ...]`                | `:r`  | Workspace          | Remove named objects, or select a batch interactively.                                                                  |
-| `:packages`                     | `:p`  | Packages           | List attached packages and loaded namespaces.                                                                           |
-| `:attach PACKAGE ...`           | `:a`  | Packages           | Attach installed packages in order with library(); stop at the first error. <kbd>Tab</kbd> completes each package name. |
-| `:detach [PACKAGE ...]`         | `:de` | Packages           | Detach named packages, or select a batch; retain namespaces.                                                            |
-| `:install PACKAGE ... \| ARCHIVE \| refresh` | `:i`  | Packages           | Install repository packages or one local archive. Tab completes names or paths; `refresh` (or `:i r`) refreshes the CRAN index.     |
-| `:installgh USER/REPO`          | `:ig` | Packages           | Install a GitHub package with remotes::install_github(); no quotes needed.                                              |
-| `:files [PATH]`                 | `:f`  | Files              | Browse directories and preview text files; stage a source command for an R script.                                      |
+| Command                                      | Alias | Group              | Purpose                                                                                                                         |
+| -------------------------------------------- | ----- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `:help [TEXT]`                               | `:h`  | Discover           | Search commands and descriptions; choose one to place it in the input for approval.                                             |
+| `:keys`                                      | `:k`  | Discover           | Browse shortcuts; <kbd>Enter</kbd> places the selected :bind command in the input.                                              |
+| `:commands [TEXT]`                           | `:co` | Discover           | Browse your saved custom R-function commands; choose one to place it in the input.                                              |
+| `:doc TOPIC [PACKAGE]`                       | `:d`  | Discover           | Read styled function documentation; also ?mean or ?stats::lm.                                                                   |
+| `:docs PACKAGE`                              | `:ds` | Discover           | Browse an installed package's documentation index.                                                                              |
+| `:objects [TEXT]`                            | `:o`  | Workspace          | Explore workspace bindings, optionally filtering their names.                                                                   |
+| `:view NAME`                                 | `:v`  | Workspace          | Inspect an object's structure, values, attributes and slots.                                                                    |
+| `:edit NAME`                                 | `:ed` | Workspace          | Edit a function in a small editor; validate and save explicitly with <kbd>Ctrl+S</kbd>.                                         |
+| `:open PATH`                                 | `:op` | Files              | Open or create an R script for editing.                                                                                         |
+| `:models NAME [NAME ...]`                    | `:mo` | Workspace          | Inspect and compare regression models.                                                                                          |
+| `:rm [NAME ...]`                             | `:r`  | Workspace          | Remove named objects, or select a batch interactively.                                                                          |
+| `:packages`                                  | `:p`  | Packages           | List attached packages and loaded namespaces.                                                                                   |
+| `:attach PACKAGE ...`                        | `:a`  | Packages           | Attach installed packages in order with library(); stop at the first error. <kbd>Tab</kbd> completes each package name.         |
+| `:detach [PACKAGE ...]`                      | `:de` | Packages           | Detach named packages, or select a batch; retain namespaces.                                                                    |
+| `:install PACKAGE ... \| ARCHIVE \| refresh` | `:i`  | Packages           | Install repository packages or one local archive. Tab completes names or paths; `refresh` (or `:i r`) refreshes the CRAN index. |
+| `:installgh USER/REPO`                       | `:ig` | Packages           | Install a GitHub package with remotes::install_github(); no quotes needed.                                                      |
+| `:files [PATH]`                              | `:f`  | Files              | Browse directories and preview text files; stage a source command for an R script.                                              |
 | `:import [PATH ... \| clipboard]`            | `:im` | Files              | Import paths on one or several lines; without paths, open a paste-ready draft; `clipboard` (or `:im c`) stages clipboard paths. |
-| `:paste`                        | `:pa` | History and errors | Stage complete clipboard text for review. |
-| `:source PATH`                  | `:so` | Files              | Run an R script in this workspace. Unquoted path spaces and single backslashes are preserved.                           |
-| `:cd [PATH]`                    | `:c`  | Files              | Change working directory; with no path, show the current directory like :pwd.                                           |
-| `:pwd`                          | `:pw` | Files              | Show the current working directory.                                                                                     |
-| `:git`                          | `:g`  | Files              | Show tracked-file Git status for the current directory.                                                                 |
-| `:shell COMMAND`                | `:sh` | Files              | Run a system shell command without R-string quoting; preserve shell quotes, pipes and redirects.                        |
-| `:history [TEXT]`               | `:hi` | History and errors | Browse submitted R expressions and console commands; optionally filter literal text.                                    |
-| `:recall NUMBER`                | `:re` | History and errors | Place a numbered history entry in the input for editing and approval.                                                   |
-| `:trace`                        | `:tr` | History and errors | Show the most recent error's captured call trace.                                                                       |
-| `:explain [copy] [minimal]`     | `:e`  | History and errors | Show an AI explanation link, or copy its prompt; minimal omits source and call trace.                                   |
-| `:theme [NAME\|auto]`           | `:t`  | Appearance         | Choose a theme or desktop appearance; <kbd>Enter</kbd> applies, saves, and repaints.                                    |
-| `:ui [fullscreen\|inline]`      | `:ui` | Appearance         | Choose the full-screen interface or inline editing; <kbd>Enter</kbd> applies for this session.                          |
-| `:sidebar [on\|off]`            | `:si` | Appearance         | Choose whether the WORKSPACE, PACKAGES and FILES pane is shown in this session.                                         |
-| `:status [FIELD ...]`           | `:s`  | Appearance         | Select status fields with <kbd>Space</kbd>, then <kbd>Enter</kbd>; explicit fields or none are also accepted.           |
-| `:clear`                        | `:cl` | Appearance         | Clear the retained transcript or terminal display.                                                                      |
-| `:prefix [CHARACTER]`           | `:pr` | Preferences        | Choose and save the preferred command prefix used by menus, hints and staged commands.                                  |
-| `:pipe [\|> \| %>%]`            | `:pi` | Preferences        | Choose with <kbd>Enter</kbd> and remember the operator inserted by the pipe shortcut.                                   |
-| `:bind [ACTION [KEY ...]]`      | `:b`  | Preferences        | Choose an action to stage its remapping command; explicit keys save it, and reset restores defaults.                    |
-| `:unbind [ACTION]`              | `:u`  | Preferences        | Choose an action with <kbd>Enter</kbd> to disable its shortcuts and save the preference.                                |
-| `:mouse [on\|off]`              | `:m`  | Preferences        | Choose and remember mouse clicks, dragging, copying, pasting and scrolling.                                             |
-| `:match [on\|off\|toggle]`      | `:ma` | Preferences        | Highlight the matching bracket or quote pair at the cursor; save the choice.                                            |
-| `:rainbow [on\|off\|toggle]`    | `:ra` | Preferences        | Choose and remember matching-parenthesis, bracket, brace and quote colors.                                              |
-| `:autopair [on\|off\|toggle]`   | `:au` | Preferences        | Choose and remember automatic matching delimiters and generated-closer skipping.                                        |
-| `:ai [PROVIDER\|custom URL]`    | `:ai` | Preferences        | Choose and save the error-explanation provider with <kbd>Enter</kbd>; Custom can stage a URL for editing.               |
-| `:settings [reset]`             | `:se` | Preferences        | Choose a preference to edit; URL setup and reset commands are placed in the input for approval.                         |
-| `:doctor`                       | `:dr` | Session            | Show terminal, color, clipboard and platform diagnostics.                                                               |
-| `:quit`                         | `:q`  | Session            | Return to the ordinary R prompt without quitting R.                                                                     |
+| `:paste`                                     | `:pa` | History and errors | Stage complete clipboard text for review.                                                                                       |
+| `:source PATH`                               | `:so` | Files              | Run an R script in this workspace. Unquoted path spaces and single backslashes are preserved.                                   |
+| `:cd [PATH]`                                 | `:c`  | Files              | Change working directory; with no path, show the current directory like :pwd.                                                   |
+| `:pwd`                                       | `:pw` | Files              | Show the current working directory.                                                                                             |
+| `:git`                                       | `:g`  | Files              | Show tracked-file Git status for the current directory.                                                                         |
+| `:shell COMMAND`                             | `:sh` | Files              | Run a system shell command without R-string quoting; preserve shell quotes, pipes and redirects.                                |
+| `:history [TEXT]`                            | `:hi` | History and errors | Browse submitted R expressions and console commands; optionally filter literal text.                                            |
+| `:recall NUMBER`                             | `:re` | History and errors | Place a numbered history entry in the input for editing and approval.                                                           |
+| `:trace`                                     | `:tr` | History and errors | Show the most recent error's captured call trace.                                                                               |
+| `:explain [copy] [minimal]`                  | `:e`  | History and errors | Show an AI explanation link, or copy its prompt; minimal omits source and call trace.                                           |
+| `:theme [NAME\|auto]`                        | `:t`  | Appearance         | Choose a theme or desktop appearance; <kbd>Enter</kbd> applies, saves, and repaints.                                            |
+| `:ui [fullscreen\|inline]`                   | `:ui` | Appearance         | Choose the full-screen interface or inline editing; <kbd>Enter</kbd> applies for this session.                                  |
+| `:sidebar [on\|off]`                         | `:si` | Appearance         | Choose whether the WORKSPACE, PACKAGES and FILES pane is shown in this session.                                                 |
+| `:status [FIELD ...]`                        | `:s`  | Appearance         | Select status fields with <kbd>Space</kbd>, then <kbd>Enter</kbd>; explicit fields or none are also accepted.                   |
+| `:clear`                                     | `:cl` | Appearance         | Clear the retained transcript or terminal display.                                                                              |
+| `:prefix [CHARACTER]`                        | `:pr` | Preferences        | Choose and save the preferred command prefix used by menus, hints and staged commands.                                          |
+| `:pipe [\|> \| %>%]`                         | `:pi` | Preferences        | Choose with <kbd>Enter</kbd> and remember the operator inserted by the pipe shortcut.                                           |
+| `:bind [ACTION [KEY ...]]`                   | `:b`  | Preferences        | Choose an action to stage its remapping command; explicit keys save it, and reset restores defaults.                            |
+| `:unbind [ACTION]`                           | `:u`  | Preferences        | Choose an action with <kbd>Enter</kbd> to disable its shortcuts and save the preference.                                        |
+| `:mouse [on\|off]`                           | `:m`  | Preferences        | Choose and remember mouse clicks, dragging, copying, pasting and scrolling.                                                     |
+| `:match [on\|off\|toggle]`                   | `:ma` | Preferences        | Highlight the matching bracket or quote pair at the cursor; save the choice.                                                    |
+| `:rainbow [on\|off\|toggle]`                 | `:ra` | Preferences        | Choose and remember matching-parenthesis, bracket, brace and quote colors.                                                      |
+| `:autopair [on\|off\|toggle]`                | `:au` | Preferences        | Choose and remember automatic matching delimiters and generated-closer skipping.                                                |
+| `:ai [PROVIDER\|custom URL]`                 | `:ai` | Preferences        | Choose and save the error-explanation provider with <kbd>Enter</kbd>; Custom can stage a URL for editing.                       |
+| `:settings [reset]`                          | `:se` | Preferences        | Choose a preference to edit; URL setup and reset commands are placed in the input for approval.                                 |
+| `:doctor`                                    | `:dr` | Session            | Show terminal, color, clipboard and platform diagnostics.                                                                       |
+| `:quit`                                      | `:q`  | Session            | Return to the ordinary R prompt without quitting R.                                                                             |
 
 Use `prismrepl::repl_commands(details = TRUE)` for the same registry from R.
 For commands taking several names, separate names with spaces; quote names

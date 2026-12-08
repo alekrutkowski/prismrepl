@@ -4,14 +4,25 @@ Use R 4.5.0 or newer and a matching C toolchain. Keep runtime dependencies small
 and avoid accessing undocumented R internals. Regenerate exported help pages
 with `roxygen2::roxygenise()` after changing the documented API.
 
+After changing the split documentation or `DESCRIPTION`, regenerate the installed
+guide and check links, credits and commands:
+
+```sh
+python3 tools/sync-guide.py
+python3 tools/check-docs.py
+```
+
+Update the [acknowledgments](docs/development.md#licence-author-and-acknowledgments)
+when adding dependencies. The offline documentation guard runs in CI.
+
 Run `testthat::test_local()` while developing. For the final package check,
-build the source archive and check that exact file. For version 0.6.10, run
+build the source archive and check that exact file. For version 0.7.0.9013, run
 these commands from the parent of a checkout named `prismrepl`:
 
 ```sh
 R CMD build prismrepl
-python3 prismrepl/tools/check-source-archive.py prismrepl_0.6.10.tar.gz --description prismrepl/DESCRIPTION
-R CMD check --as-cran prismrepl_0.6.10.tar.gz
+python3 prismrepl/tools/check-source-archive.py prismrepl_0.7.0.9013.tar.gz --description prismrepl/DESCRIPTION
+R CMD check --as-cran prismrepl_0.7.0.9013.tar.gz
 ```
 
 Use the checkout's actual directory name and the version in `DESCRIPTION`.

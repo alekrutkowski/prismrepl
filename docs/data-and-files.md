@@ -341,6 +341,13 @@ edited. The searchable palette stages `:shell ` for your approval, and <kbd>Tab<
 completes the Prism command name. Shell command names and arguments are handled
 by the shell when you execute them.
 
+## Import local data files
+
+`:im` opens a paste-ready import draft; `:im c` stages paths from the clipboard.
+Use the [import reference](new-features.md#import-files-directly) for the complete
+format/reader table, multi-line path syntax, naming rules, Excel worksheet
+behavior, dependency installation and safety limits.
+
 ## Structural object explorer
 
 `:objects` starts at the workspace. `:objects model` filters its names, while
@@ -363,6 +370,10 @@ the batch. Up/Down, filtering, and opening a child still work normally.
 Press `n` again to restore the compact detail table. Unicode names are
 measured in display cells, and the original objects are unchanged. In the
 Preview tab, `h`/`l` still navigate data columns instead.
+
+For sorting, first-column filters and profiles, see
+[table exploration](new-features.md#table-exploration). To compare fitted
+regressions, see [regression models](new-features.md#regression-models).
 
 ### Filtering preview values
 
@@ -404,16 +415,16 @@ example `Slice: *d3 1/2 Age (Child) | d4 1/2 Survived (No)`. The asterisk marks
 which dimension the slice keys control. The original `dimnames` provide the
 row, column and slice labels.
 
-| Key | Action |
-| --- | --- |
-| `,` / `.` | Previous / next position in the selected dimension |
+| Key       | Action                                                       |
+| --------- | ------------------------------------------------------------ |
+| `,` / `.` | Previous / next position in the selected dimension           |
 | `d` / `D` | Select the next / previous dimension beyond rows and columns |
-| `<` / `>` | Jump to the first / last position in the selected dimension |
-| `h` / `l` | Pan the columns |
-| `[` / `]` | Previous / next row batch |
-| `s` / `S` | Sort by the first visible column |
-| `/` / `f` | Filter across all columns / the first visible column |
-| `m` | Toggle column profiles |
+| `<` / `>` | Jump to the first / last position in the selected dimension  |
+| `h` / `l` | Pan the columns                                              |
+| `[` / `]` | Previous / next row batch                                    |
+| `s` / `S` | Sort by the first visible column                             |
+| `/` / `f` | Filter across all columns / the first visible column         |
+| `m`       | Toggle column profiles                                       |
 
 Sorting, filtering and profiles use the current slice only. Moving to a
 new slice retains the filter and sorting choices but invalidates their results

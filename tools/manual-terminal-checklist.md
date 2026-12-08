@@ -150,3 +150,24 @@ does not establish every terminal emulator's behavior.
   exact R 4.5.0 as well as current R release. A saved default F1 mapping from an
   earlier installation should become F1 context help and F2 shortcuts; explicit
   custom assignments must remain intact.
+
+## Current editing and data-view workflows
+
+- Paste a long R expression crossing 4,095 bytes; check wrapping, cursor
+  movement, Alt+U, Ctrl+Z and Ctrl+Y. A rejected oversized paste must leave
+  the existing draft intact. Repeat in fullscreen and inline modes.
+- Use :open on a disposable UTF-8 script; find, find-all, replace, replace-all,
+  undo/redo and F4 reindent a multiline pipe. Confirm Ctrl+S saves and F5
+  stages the script without running it.
+- Use /prefix / and open /im as the first command in a fresh session. It must
+  stage an editable draft without clipboard access. Test /im c with copied
+  quoted and unquoted paths across multiple lines. Verify exact filenames,
+  collision suffixes and all sheets of an XLSX workbook.
+- Use :objects and n/h/l/H/L to inspect long names. In a data-frame Preview,
+  navigate columns, sort and filter without altering the source.
+- Assign `cube <- datasets::Titanic`, open :view cube, select different extra
+  dimensions with d/D and move with comma/period. Compare cells to base R
+  indexing. Switch tabs with Tab/Shift+Tab; check that slice selection survives.
+  Repeat with a list-valued array, drilling into a structural child.
+- Compare two lm fits using :models; verify displayed coefficients and intervals
+  against R's summaries. If available, repeat with fixest and robust errors.

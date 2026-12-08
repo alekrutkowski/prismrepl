@@ -6,7 +6,7 @@ Prism runs in the current R process, with a small compiled terminal layer and
 no required external interpreter, server or browser. It combines syntax-aware
 editing, workspace browsing, local documentation and readable evaluation output.
 
-Development version **0.7.0.9012**, for R 4.5.0 or newer. This source snapshot
+Development version **0.7.0.9013**, for R 4.5.0 or newer. This source snapshot
 requires full R and terminal validation before release.
 
 ```r
@@ -16,7 +16,7 @@ prismrepl::repl()
 
 ![Full-screen R session](tools/figures/fullscreen-midnight-wide.png)
 
-*Existing renderer example; not a new screenshot of this development version.*
+*Retained 0.6-series renderer example; newer features are described in the linked guides.*
 
 ## What's new
 
@@ -31,25 +31,31 @@ prismrepl::repl()
 - Multidimensional arrays shown as labeled, navigable matrix slices.
 - `:models` for structured regression summaries and comparison.
 
-[New features and shortcuts](docs/new-features.md) explains the new workflows,
+[Feature reference](docs/new-features.md) explains the new workflows,
 format coverage, limitations and the performance benchmark.
 
 ## Documentation
 
-| Guide | Contents |
-| --- | --- |
-| [Overview and examples](docs/overview.md) | Features, real renderer examples and interface design |
-| [Getting started](docs/getting-started.md) | Installation, terminal launcher, screen and session pane |
-| [Editing and commands](docs/editing.md) | Unicode editing, completion, history, shortcuts, command palette, custom commands |
-| [Data and files](docs/data-and-files.md) | Packages, directory navigation, shell and structural object explorer |
+| Guide                                                            | Contents                                                                          |
+| ---------------------------------------------------------------- | --------------------------------------------------------------------------------- |
+| [Feature reference](docs/new-features.md)                        | Editing, imports, table/array views and models                                    |
+| [Overview and examples](docs/overview.md)                        | Features, real renderer examples and interface design                             |
+| [Getting started](docs/getting-started.md)                       | Installation, terminal launcher, screen and session pane                          |
+| [Editing and commands](docs/editing.md)                          | Unicode editing, completion, history, shortcuts, command palette, custom commands |
+| [Data and files](docs/data-and-files.md)                         | Packages, directory navigation, shell and structural object explorer              |
 | [Function editing, help and settings](docs/help-and-settings.md) | Function editor, local documentation, AI links, clipboard, themes and preferences |
-| [Compatibility and development](docs/development.md) | Practical limits, CRAN, GitHub releases, licence and acknowledgments |
-| [Testing and benchmarks](docs/testing.md) | Regression tests, reader checks and performance comparison |
-| [Validation record](VALIDATION.md) | Completed checks and pending validation |
+| [Compatibility and development](docs/development.md)             | Practical limits, CRAN, GitHub releases, licence and acknowledgments              |
+| [Testing and benchmarks](docs/testing.md)                        | Regression tests, reader checks and performance comparison                        |
+| [Validation record](VALIDATION.md)                               | Completed checks and pending validation                                           |
 
-The installed guide remains available via `system.file("doc", "guide.md", package = "prismrepl")`.
+The complete installed guide, including acknowledgments, is available in R:
+
+```r
+file.show(system.file("doc", "guide.md", package = "prismrepl"))
+```
 
 ![Structural explorer](tools/figures/explorer-drilldown-midnight.png)
 
 Copyright 2026 Alek Rutkowski. [MIT licence](LICENSE.md).
+Author and maintainer: Alek Rutkowski, <alek.rutkowski@gmail.com>.
 See [acknowledgments](docs/development.md#licence-author-and-acknowledgments) for dependency credits.

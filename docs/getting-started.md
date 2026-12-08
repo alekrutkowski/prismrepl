@@ -7,7 +7,7 @@ source archive:
 
 ```r
 install.packages(c("cli", "processx", "rlang", "stringi", "utf8"))
-install.packages("prismrepl_0.6.10.tar.gz", repos = NULL, type = "source")
+install.packages("prismrepl_0.7.0.9013.tar.gz", repos = NULL, type = "source")
 prismrepl::repl()
 ```
 
@@ -24,9 +24,29 @@ On Windows, start **Rterm.exe inside Windows Terminal**, then call
 and uses the basic fallback. On Linux or macOS, start interactive R in a terminal.
 
 From an unpacked repository you can also install with `R CMD INSTALL .`.
+If your download is a ZIP containing a `.tar.gz`, extract the inner file first.
+For a real CRAN-style check of a convenience archive, rebuild it with R; see
+[build instructions](development.md#github-and-cran-development).
 Loading or attaching the package does not start the console or change your
 `.Rprofile`, terminal settings, global condition handlers or history files.
 `:quit`, or `:q`, returns to the ordinary R prompt without closing R.
+
+### Optional data readers and integrations
+
+The five runtime packages above are sufficient for normal REPL use. Install
+only the extra readers needed for your files. For common imports:
+
+```r
+install.packages(c("data.table", "openxlsx2", "readxl", "haven",
+                   "jsonlite", "xml2", "yaml", "RcppTOML", "R.utils"))
+```
+
+For optional additional formats, install `readODS`, `arrow`, `fst`, `qs2` or
+`foreign` if available for your R version and platform. `fixest` supplies
+its own estimation and model-summary methods. `remotes` enables `:installgh`;
+`later` enables the optional top-level launcher. The importer never installs
+packages automatically. See [all supported formats](new-features.md#import-files-directly)
+and [credits](development.md#licence-author-and-acknowledgments).
 
 ### Launch Prism directly from a terminal
 

@@ -1,6 +1,6 @@
 ## Submission
 
-prismrepl 0.6.10 supports R >= 4.5.0. It provides an explicitly started terminal
+prismrepl 0.7.0.9013 supports R >= 4.5.0. It provides an explicitly started terminal
 console with structured output, editing, completion, documentation and object
 inspection. Command prefixes are selected from characters that cannot begin a
 standalone R expression, and preferences can be retained between sessions.
@@ -9,20 +9,18 @@ Project URL: https://github.com/alekrutkowski/prismrepl
 
 ## Check results (complete before submission)
 
-This draft is not a report of a completed check. Version 0.6.10 adds local
-archive installation through :install and an opt-in terminal launcher that
-schedules Prism at R's top-level prompt. The launcher script is copied and
-invoked only at the user's request; it delegates the normal startup profile.
-It requires the optional later package. The ordinary REPL has no new runtime
-Imports. The release preserves the existing live-prefix-hints correction.
-New offline regression fixtures exercise literal installer calls, path
-completion and profile delegation; developer terminal probes additionally
-exercise workspace restoration, .First and default package attachment.
+This is a submission template, not a completed check report. The 0.7 series
+adds shared undo/redo, script editing, function hints, numbered recall,
+multiformat local file imports, table and array browsing and regression-model
+comparison. It retains the five external runtime Imports. Optional readers
+and model adapters are declared separately, and used only when requested.
+The native layer now handles dynamically sized bracketed pastes; the terminal
+launcher remains opt-in and delegates the normal startup profile.
 
 Build using R CMD build from the repository and run full checks. Insert the
 actual platform/R versions, exact archive checksum and results here before
 submission. Retain the logs and disclose any check-environment adjustments.
-The source-format tarball supplied with the repository is not an R-built
+A manually assembled convenience source-format tarball is not an R-built
 submission artifact. See VALIDATION.md for the static verification scope.
 
 ## Intentional interactive behavior
@@ -46,7 +44,8 @@ and completion do not restore or execute function bodies. Saved definitions
 that conflict with a built-in remain inspectable and removable; runtime
 precedence does not silently rewrite a registry.
 
-No runtime Imports were added and native sources are unchanged. The optional
+The optional data readers, model integration and developer tools do not add
+mandatory runtime Imports. The optional
 launcher uses later (Suggests), and is not run during package loading,
 installation, examples or ordinary package startup. Optional
 local diagnostic/setup tools are excluded from the CRAN source archive and

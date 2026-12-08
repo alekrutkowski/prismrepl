@@ -18,10 +18,10 @@ It does not execute the source.
 | <kbd>Ctrl+S</kbd>                      | Validate and save the edited function in the workspace   |
 | <kbd>Ctrl+X</kbd> or <kbd>Escape</kbd> | Close; discard edits made since the last successful save |
 | <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd>  | Undo / redo                                              |
-| <kbd>Ctrl+F</kbd> or <kbd>Ctrl+W</kbd>   | Find literal text, ignoring case                         |
-| <kbd>F3</kbd>                            | Find all and highlight visible matches                  |
-| <kbd>F6</kbd> / <kbd>F7</kbd>              | Replace next / replace all                               |
-| <kbd>F4</kbd>                            | Smart reindent                                           |
+| <kbd>Ctrl+F</kbd> or <kbd>Ctrl+W</kbd> | Find literal text, ignoring case                         |
+| <kbd>F3</kbd>                          | Find all and highlight visible matches                   |
+| <kbd>F6</kbd> / <kbd>F7</kbd>          | Replace next / replace all                               |
+| <kbd>F4</kbd>                          | Smart reindent                                           |
 | <kbd>Ctrl+N</kbd>                      | Jump to the next match                                   |
 | <kbd>Tab</kbd>                         | Complete R names                                         |
 | Click / wheel                          | Place the cursor / move through the source               |
@@ -39,6 +39,9 @@ rejected with an explanation. If an attached function is still a lazy binding,
 evaluate its name explicitly once before using `:edit`; the editor does not
 force it for you. The save also checks that the target has not changed since
 it was opened.
+
+For editing an ordinary R script, see [script editing](new-features.md#editing-scripts).
+Both editors support shared undo/redo, literal search and replace, and reindentation.
 
 ## Documentation, search and conditions
 

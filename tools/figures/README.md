@@ -118,9 +118,10 @@ source.
 
 ## Developer-tool acknowledgments
 
-These tools are used only to reproduce the figures. They are not runtime
-dependencies of the R console, and their code and font files are not bundled
-with the package.
+These tools reproduce the figures. Pillow and DejaVu are developer-only;
+jsonlite is also an optional JSON import reader in Prism 0.7. None is a
+mandatory runtime dependency. Their code and font files are not bundled
+with the package. See the [complete acknowledgments](../../docs/development.md#licence-author-and-acknowledgments).
 
 - [jsonlite](https://cran.r-project.org/package=jsonlite), by Jeroen Ooms and
   contributors, serializes the actual renderer cells to JSON. Its CRAN metadata

@@ -1,3 +1,32 @@
+# Validation of prismrepl 0.7.0.9013
+
+This revision audits and repairs documentation against the original 0.6.10
+README, the 0.7.0.9012 repository, the command registry and DESCRIPTION.
+Restores dependency acknowledgments and original inspiration/provenance credits,
+adds optional-reader and model-adapter credits, updates installation and release
+instructions, cross-links current workflows and regenerates the installed guide.
+The six new offline documentation checks verify local links and heading anchors,
+required acknowledgments, all declared dependency credits, the 45 command/alias
+pairs, current archive examples and guide consistency. CI now runs the guard
+before the Linux release check and build. Security guidance, contribution and
+submission instructions, and the manual terminal checklist have been updated.
+The retained figures remain historical renderer captures, not new screenshots.
+
+Completed checks: all six documentation tests, guide synchronization check,
+10 source-archive fixture tests, 11 release-manifest tests, five PTY readiness
+fixture tests, and native key/mouse parser tests. Runtime R and C sources,
+NAMESPACE, Rd pages, and the R regression suite are unchanged from 0.7.0.9012;
+DESCRIPTION changes only its development version. No new runtime dependencies.
+No R regression execution, comparative performance measurement, or live terminal
+check was performed for this documentation-only revision. The prior 0.7.0.9012
+R test correction still awaits a complete check log. The convenience source
+archive has no invented Packaged timestamp; use R CMD build before checking.
+External reference sites were consulted for new reader/model package credits;
+the offline link guard checks local Markdown destinations and anchors, not
+availability of all third-party websites.
+
+---
+
 # Validation of prismrepl 0.7.0.9012
 
 The supplied Windows and Ubuntu R 4.6.2 checks of the genuinely built

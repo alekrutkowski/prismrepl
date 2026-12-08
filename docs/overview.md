@@ -9,7 +9,8 @@ terminal input, buffered output, mouse events and Windows clipboard text.
 No external interpreter or service is required. Optional AI explanation links
 use your chosen provider's web interface.
 
-The 0.7.0.9001 development version supports R 4.5.0 and newer. See the new-features guide for changed shortcuts and commands.
+Prism supports R 4.5.0 and newer. See [the feature guide](new-features.md) for
+numbered history, editing, import, table and model workflows.
 [VALIDATION.md](../VALIDATION.md) records the source reconstruction, completed
 static checks and remaining R checks. Build and check the package with R
 before submitting it to CRAN.
@@ -32,8 +33,14 @@ explains how to create a `prismr` command in Bash or PowerShell.
 - <kbd>F1</kbd> opens local documentation for the function at the cursor, including
   namespace-qualified names. Closing help restores the draft and cursor.
   <kbd>F2</kbd> shows the effective shortcut cheatsheet.
-- The object explorer stops at atomic vectors, including data-frame columns. Column headings and rows
-  share the same cell positions, including wide Unicode names.
+- The object explorer stops at atomic vectors, including data-frame columns.
+  Tables support sorting, filtering, column profiles and horizontal navigation;
+  multidimensional arrays have labeled matrix slices. Full-name mode exposes
+  long object names. Column headings and rows share display-cell positions.
+- Numbered input prompts make `:recall NUMBER` predictable within a session.
+  The native editor supports long wrapped lines, undo/redo and whole-draft clearing.
+- `:open` edits local R scripts; `:import` imports pasted paths; `:models` compares
+  fitted regressions. XLSX/XLSM worksheets are kept in a named list of data.tables.
 - Messages, warnings and errors keep all their lines in one labeled card.
 - `:attach`, `:install`, `:installgh`, `:source`, `:files` and `:edit` cover
   common package, file and function-editing tasks.
@@ -60,10 +67,10 @@ session pane within the available space.
 
 ## Actual renderer examples
 
-These illustrative images were generated from evaluated R expressions and
-the actual compositors of the recovered source release. They are reproducible
-rendered frames, not Windows screenshots or fresh validation of 0.6.10. Their
-original version labels and provenance are retained.
+These images are retained renderer captures from the earlier 0.6 series.
+They demonstrate the actual layout and themes, but do not show every current
+feature (such as numbered prompts and array slices). Their original version
+labels and provenance are retained.
 
 ![Full-screen R session](../tools/figures/fullscreen-midnight-wide.png)
 

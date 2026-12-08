@@ -1,6 +1,19 @@
 # Prism REPL guide
 
-Version 0.7.0.9012.
+Version 0.7.0.9013.
+
+Generated from the repository documentation. Developer-only links open the source repository.
+
+## Contents
+
+- [Capabilities at a glance](#capabilities-at-a-glance)
+- [Install and start](#install-and-start)
+- [Editing R expressions](#editing-r-expressions)
+- [Packages and files](#packages-and-files)
+- [Editing functions with :edit](#editing-functions-with-edit)
+- [Compatibility and practical limits](#compatibility-and-practical-limits)
+- [Numbered recall, editing, import, table and model reference](#numbered-input-and-recall)
+- [Licence, author and acknowledgments](#licence-author-and-acknowledgments)
 
 ## Capabilities at a glance
 
@@ -17,8 +30,14 @@ Version 0.7.0.9012.
 - <kbd>F1</kbd> opens local documentation for the function at the cursor, including
   namespace-qualified names. Closing help restores the draft and cursor.
   <kbd>F2</kbd> shows the effective shortcut cheatsheet.
-- The object explorer stops at atomic vectors, including data-frame columns. Column headings and rows
-  share the same cell positions, including wide Unicode names.
+- The object explorer stops at atomic vectors, including data-frame columns.
+  Tables support sorting, filtering, column profiles and horizontal navigation;
+  multidimensional arrays have labeled matrix slices. Full-name mode exposes
+  long object names. Column headings and rows share display-cell positions.
+- Numbered input prompts make `:recall NUMBER` predictable within a session.
+  The native editor supports long wrapped lines, undo/redo and whole-draft clearing.
+- `:open` edits local R scripts; `:import` imports pasted paths; `:models` compares
+  fitted regressions. XLSX/XLSM worksheets are kept in a named list of data.tables.
 - Messages, warnings and errors keep all their lines in one labeled card.
 - `:attach`, `:install`, `:installgh`, `:source`, `:files` and `:edit` cover
   common package, file and function-editing tasks.
@@ -50,7 +69,7 @@ source archive:
 
 ```r
 install.packages(c("cli", "processx", "rlang", "stringi", "utf8"))
-install.packages("prismrepl_0.6.10.tar.gz", repos = NULL, type = "source")
+install.packages("prismrepl_0.7.0.9013.tar.gz", repos = NULL, type = "source")
 prismrepl::repl()
 ```
 
@@ -67,9 +86,29 @@ On Windows, start **Rterm.exe inside Windows Terminal**, then call
 and uses the basic fallback. On Linux or macOS, start interactive R in a terminal.
 
 From an unpacked repository you can also install with `R CMD INSTALL .`.
+If your download is a ZIP containing a `.tar.gz`, extract the inner file first.
+For a real CRAN-style check of a convenience archive, rebuild it with R; see
+[build instructions](https://github.com/alekrutkowski/prismrepl/blob/main/docs/development.md#github-and-cran-development).
 Loading or attaching the package does not start the console or change your
 `.Rprofile`, terminal settings, global condition handlers or history files.
 `:quit`, or `:q`, returns to the ordinary R prompt without closing R.
+
+### Optional data readers and integrations
+
+The five runtime packages above are sufficient for normal REPL use. Install
+only the extra readers needed for your files. For common imports:
+
+```r
+install.packages(c("data.table", "openxlsx2", "readxl", "haven",
+                   "jsonlite", "xml2", "yaml", "RcppTOML", "R.utils"))
+```
+
+For optional additional formats, install `readODS`, `arrow`, `fst`, `qs2` or
+`foreign` if available for your R version and platform. `fixest` supplies
+its own estimation and model-summary methods. `remotes` enables `:installgh`;
+`later` enables the optional top-level launcher. The importer never installs
+packages automatically. See [all supported formats](#import-files-directly)
+and [credits](#licence-author-and-acknowledgments).
 
 ### Launch Prism directly from a terminal
 
@@ -326,10 +365,10 @@ text without executing it; review pasted code before pressing <kbd>Enter</kbd>.
 | <kbd>Ctrl+A</kbd> / <kbd>Ctrl+E</kbd>        | Move to the beginning / end of the expression             |
 | <kbd>Ctrl+K</kbd> / <kbd>Ctrl+U</kbd>        | Cut to line end / line start                              |
 | <kbd>Ctrl+W</kbd> / <kbd>Alt+Y</kbd>         | Cut previous word / reinsert the last cut                 |
-| <kbd>Alt+U</kbd>                            | Clear the entire draft (undo with Ctrl+Z)                 |
-| <kbd>Alt+V</kbd> / <kbd>Ctrl+V</kbd>        | Insert clipboard text without submitting                  |
+| <kbd>Alt+U</kbd>                             | Clear the entire draft (undo with Ctrl+Z)                 |
+| <kbd>Alt+V</kbd> / <kbd>Ctrl+V</kbd>         | Insert clipboard text without submitting                  |
 | <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd>        | Undo / redo the current text buffer                       |
-| <kbd>F4</kbd>                                | Reindent the current R buffer                            |
+| <kbd>F4</kbd>                                | Reindent the current R buffer                             |
 | <kbd>Ctrl+C</kbd>                            | Cancel pending input; during evaluation, interrupt R      |
 | <kbd>Ctrl+D</kbd>                            | Exit on empty input; otherwise delete forward             |
 | <kbd>Ctrl+Shift+M</kbd> or <kbd>Alt+M</kbd>  | Insert the selected pipe operator                         |
@@ -397,6 +436,11 @@ Both shortcuts can be saved with `:bind function_help F1` and `:bind help F2`.
 Existing saved default F1-cheatsheet mappings migrate to this arrangement;
 custom assignments are retained. `:keys` is always available to inspect or
 change the effective mappings.
+
+For idle-time argument hints (and how to disable them), see
+[live function signatures](#live-function-signatures).
+For shared undo limits and formatting behavior, see
+[shared editing](#shared-editing).
 
 ### Matching pairs and rainbow colors
 
@@ -525,57 +569,57 @@ without staging anything. <kbd>Ctrl+U</kbd> clears the query. **<kbd>Tab</kbd> s
 logical groups and alphabetical order**, while retaining the selected command
 when possible. You can start with a filter, for example `:h package`.
 
-The table below is the complete reference for all 45 built-in commands. It uses
+The table below lists all 45 built-in commands. It uses
 the default `:` prefix; substitute any supported prefix, such as `/help`. Aliases
 mean exactly the same thing as their full command names; collisions use two letters.
 
-| Command                         | Alias | Group              | Purpose                                                                                                                 |
-| ------------------------------- | ----- | ------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `:help [TEXT]`                  | `:h`  | Discover           | Search commands and descriptions; choose one to place it in the input for approval.                                     |
-| `:keys`                         | `:k`  | Discover           | Browse shortcuts; <kbd>Enter</kbd> places the selected :bind command in the input.                                      |
-| `:commands [TEXT]`              | `:co` | Discover           | Browse your saved custom R-function commands; choose one to place it in the input.                                      |
-| `:doc TOPIC [PACKAGE]`          | `:d`  | Discover           | Read styled function documentation; also ?mean or ?stats::lm.                                                           |
-| `:docs PACKAGE`                 | `:ds` | Discover           | Browse an installed package's documentation index.                                                                      |
-| `:objects [TEXT]`               | `:o`  | Workspace          | Explore workspace bindings, optionally filtering their names.                                                           |
-| `:view NAME`                    | `:v`  | Workspace          | Inspect an object's structure, values, attributes and slots.                                                            |
-| `:edit NAME`                    | `:ed` | Workspace          | Edit a function in a small editor; validate and save explicitly with <kbd>Ctrl+S</kbd>.                                 |
-| `:open PATH`                    | `:op` | Files              | Open or create an R script for editing. |
-| `:models NAME [NAME ...]`       | `:mo` | Workspace          | Inspect and compare regression models. |
-| `:rm [NAME ...]`                | `:r`  | Workspace          | Remove named objects, or select a batch interactively.                                                                  |
-| `:packages`                     | `:p`  | Packages           | List attached packages and loaded namespaces.                                                                           |
-| `:attach PACKAGE ...`           | `:a`  | Packages           | Attach installed packages in order with library(); stop at the first error. <kbd>Tab</kbd> completes each package name. |
-| `:detach [PACKAGE ...]`         | `:de` | Packages           | Detach named packages, or select a batch; retain namespaces.                                                            |
-| `:install PACKAGE ... \| ARCHIVE \| refresh` | `:i`  | Packages           | Install repository packages or one local archive. Tab completes names or paths; `refresh` (or `:i r`) refreshes the CRAN index.     |
-| `:installgh USER/REPO`          | `:ig` | Packages           | Install a GitHub package with remotes::install_github(); no quotes needed.                                              |
-| `:files [PATH]`                 | `:f`  | Files              | Browse directories and preview text files; stage a source command for an R script.                                      |
+| Command                                      | Alias | Group              | Purpose                                                                                                                         |
+| -------------------------------------------- | ----- | ------------------ | ------------------------------------------------------------------------------------------------------------------------------- |
+| `:help [TEXT]`                               | `:h`  | Discover           | Search commands and descriptions; choose one to place it in the input for approval.                                             |
+| `:keys`                                      | `:k`  | Discover           | Browse shortcuts; <kbd>Enter</kbd> places the selected :bind command in the input.                                              |
+| `:commands [TEXT]`                           | `:co` | Discover           | Browse your saved custom R-function commands; choose one to place it in the input.                                              |
+| `:doc TOPIC [PACKAGE]`                       | `:d`  | Discover           | Read styled function documentation; also ?mean or ?stats::lm.                                                                   |
+| `:docs PACKAGE`                              | `:ds` | Discover           | Browse an installed package's documentation index.                                                                              |
+| `:objects [TEXT]`                            | `:o`  | Workspace          | Explore workspace bindings, optionally filtering their names.                                                                   |
+| `:view NAME`                                 | `:v`  | Workspace          | Inspect an object's structure, values, attributes and slots.                                                                    |
+| `:edit NAME`                                 | `:ed` | Workspace          | Edit a function in a small editor; validate and save explicitly with <kbd>Ctrl+S</kbd>.                                         |
+| `:open PATH`                                 | `:op` | Files              | Open or create an R script for editing.                                                                                         |
+| `:models NAME [NAME ...]`                    | `:mo` | Workspace          | Inspect and compare regression models.                                                                                          |
+| `:rm [NAME ...]`                             | `:r`  | Workspace          | Remove named objects, or select a batch interactively.                                                                          |
+| `:packages`                                  | `:p`  | Packages           | List attached packages and loaded namespaces.                                                                                   |
+| `:attach PACKAGE ...`                        | `:a`  | Packages           | Attach installed packages in order with library(); stop at the first error. <kbd>Tab</kbd> completes each package name.         |
+| `:detach [PACKAGE ...]`                      | `:de` | Packages           | Detach named packages, or select a batch; retain namespaces.                                                                    |
+| `:install PACKAGE ... \| ARCHIVE \| refresh` | `:i`  | Packages           | Install repository packages or one local archive. Tab completes names or paths; `refresh` (or `:i r`) refreshes the CRAN index. |
+| `:installgh USER/REPO`                       | `:ig` | Packages           | Install a GitHub package with remotes::install_github(); no quotes needed.                                                      |
+| `:files [PATH]`                              | `:f`  | Files              | Browse directories and preview text files; stage a source command for an R script.                                              |
 | `:import [PATH ... \| clipboard]`            | `:im` | Files              | Import paths on one or several lines; without paths, open a paste-ready draft; `clipboard` (or `:im c`) stages clipboard paths. |
-| `:paste`                        | `:pa` | History and errors | Stage complete clipboard text for review. |
-| `:source PATH`                  | `:so` | Files              | Run an R script in this workspace. Unquoted path spaces and single backslashes are preserved.                           |
-| `:cd [PATH]`                    | `:c`  | Files              | Change working directory; with no path, show the current directory like :pwd.                                           |
-| `:pwd`                          | `:pw` | Files              | Show the current working directory.                                                                                     |
-| `:git`                          | `:g`  | Files              | Show tracked-file Git status for the current directory.                                                                 |
-| `:shell COMMAND`                | `:sh` | Files              | Run a system shell command without R-string quoting; preserve shell quotes, pipes and redirects.                        |
-| `:history [TEXT]`               | `:hi` | History and errors | Browse submitted R expressions and console commands; optionally filter literal text.                                    |
-| `:recall NUMBER`                | `:re` | History and errors | Place a numbered history entry in the input for editing and approval.                                                   |
-| `:trace`                        | `:tr` | History and errors | Show the most recent error's captured call trace.                                                                       |
-| `:explain [copy] [minimal]`     | `:e`  | History and errors | Show an AI explanation link, or copy its prompt; minimal omits source and call trace.                                   |
-| `:theme [NAME\|auto]`           | `:t`  | Appearance         | Choose a theme or desktop appearance; <kbd>Enter</kbd> applies, saves, and repaints.                                    |
-| `:ui [fullscreen\|inline]`      | `:ui` | Appearance         | Choose the full-screen interface or inline editing; <kbd>Enter</kbd> applies for this session.                          |
-| `:sidebar [on\|off]`            | `:si` | Appearance         | Choose whether the WORKSPACE, PACKAGES and FILES pane is shown in this session.                                         |
-| `:status [FIELD ...]`           | `:s`  | Appearance         | Select status fields with <kbd>Space</kbd>, then <kbd>Enter</kbd>; explicit fields or none are also accepted.           |
-| `:clear`                        | `:cl` | Appearance         | Clear the retained transcript or terminal display.                                                                      |
-| `:prefix [CHARACTER]`           | `:pr` | Preferences        | Choose and save the preferred command prefix used by menus, hints and staged commands.                                  |
-| `:pipe [\|> \| %>%]`            | `:pi` | Preferences        | Choose with <kbd>Enter</kbd> and remember the operator inserted by the pipe shortcut.                                   |
-| `:bind [ACTION [KEY ...]]`      | `:b`  | Preferences        | Choose an action to stage its remapping command; explicit keys save it, and reset restores defaults.                    |
-| `:unbind [ACTION]`              | `:u`  | Preferences        | Choose an action with <kbd>Enter</kbd> to disable its shortcuts and save the preference.                                |
-| `:mouse [on\|off]`              | `:m`  | Preferences        | Choose and remember mouse clicks, dragging, copying, pasting and scrolling.                                             |
-| `:match [on\|off\|toggle]`      | `:ma` | Preferences        | Highlight the matching bracket or quote pair at the cursor; save the choice.                                            |
-| `:rainbow [on\|off\|toggle]`    | `:ra` | Preferences        | Choose and remember matching-parenthesis, bracket, brace and quote colors.                                              |
-| `:autopair [on\|off\|toggle]`   | `:au` | Preferences        | Choose and remember automatic matching delimiters and generated-closer skipping.                                        |
-| `:ai [PROVIDER\|custom URL]`    | `:ai` | Preferences        | Choose and save the error-explanation provider with <kbd>Enter</kbd>; Custom can stage a URL for editing.               |
-| `:settings [reset]`             | `:se` | Preferences        | Choose a preference to edit; URL setup and reset commands are placed in the input for approval.                         |
-| `:doctor`                       | `:dr` | Session            | Show terminal, color, clipboard and platform diagnostics.                                                               |
-| `:quit`                         | `:q`  | Session            | Return to the ordinary R prompt without quitting R.                                                                     |
+| `:paste`                                     | `:pa` | History and errors | Stage complete clipboard text for review.                                                                                       |
+| `:source PATH`                               | `:so` | Files              | Run an R script in this workspace. Unquoted path spaces and single backslashes are preserved.                                   |
+| `:cd [PATH]`                                 | `:c`  | Files              | Change working directory; with no path, show the current directory like :pwd.                                                   |
+| `:pwd`                                       | `:pw` | Files              | Show the current working directory.                                                                                             |
+| `:git`                                       | `:g`  | Files              | Show tracked-file Git status for the current directory.                                                                         |
+| `:shell COMMAND`                             | `:sh` | Files              | Run a system shell command without R-string quoting; preserve shell quotes, pipes and redirects.                                |
+| `:history [TEXT]`                            | `:hi` | History and errors | Browse submitted R expressions and console commands; optionally filter literal text.                                            |
+| `:recall NUMBER`                             | `:re` | History and errors | Place a numbered history entry in the input for editing and approval.                                                           |
+| `:trace`                                     | `:tr` | History and errors | Show the most recent error's captured call trace.                                                                               |
+| `:explain [copy] [minimal]`                  | `:e`  | History and errors | Show an AI explanation link, or copy its prompt; minimal omits source and call trace.                                           |
+| `:theme [NAME\|auto]`                        | `:t`  | Appearance         | Choose a theme or desktop appearance; <kbd>Enter</kbd> applies, saves, and repaints.                                            |
+| `:ui [fullscreen\|inline]`                   | `:ui` | Appearance         | Choose the full-screen interface or inline editing; <kbd>Enter</kbd> applies for this session.                                  |
+| `:sidebar [on\|off]`                         | `:si` | Appearance         | Choose whether the WORKSPACE, PACKAGES and FILES pane is shown in this session.                                                 |
+| `:status [FIELD ...]`                        | `:s`  | Appearance         | Select status fields with <kbd>Space</kbd>, then <kbd>Enter</kbd>; explicit fields or none are also accepted.                   |
+| `:clear`                                     | `:cl` | Appearance         | Clear the retained transcript or terminal display.                                                                              |
+| `:prefix [CHARACTER]`                        | `:pr` | Preferences        | Choose and save the preferred command prefix used by menus, hints and staged commands.                                          |
+| `:pipe [\|> \| %>%]`                         | `:pi` | Preferences        | Choose with <kbd>Enter</kbd> and remember the operator inserted by the pipe shortcut.                                           |
+| `:bind [ACTION [KEY ...]]`                   | `:b`  | Preferences        | Choose an action to stage its remapping command; explicit keys save it, and reset restores defaults.                            |
+| `:unbind [ACTION]`                           | `:u`  | Preferences        | Choose an action with <kbd>Enter</kbd> to disable its shortcuts and save the preference.                                        |
+| `:mouse [on\|off]`                           | `:m`  | Preferences        | Choose and remember mouse clicks, dragging, copying, pasting and scrolling.                                                     |
+| `:match [on\|off\|toggle]`                   | `:ma` | Preferences        | Highlight the matching bracket or quote pair at the cursor; save the choice.                                                    |
+| `:rainbow [on\|off\|toggle]`                 | `:ra` | Preferences        | Choose and remember matching-parenthesis, bracket, brace and quote colors.                                                      |
+| `:autopair [on\|off\|toggle]`                | `:au` | Preferences        | Choose and remember automatic matching delimiters and generated-closer skipping.                                                |
+| `:ai [PROVIDER\|custom URL]`                 | `:ai` | Preferences        | Choose and save the error-explanation provider with <kbd>Enter</kbd>; Custom can stage a URL for editing.                       |
+| `:settings [reset]`                          | `:se` | Preferences        | Choose a preference to edit; URL setup and reset commands are placed in the input for approval.                                 |
+| `:doctor`                                    | `:dr` | Session            | Show terminal, color, clipboard and platform diagnostics.                                                                       |
+| `:quit`                                      | `:q`  | Session            | Return to the ordinary R prompt without quitting R.                                                                             |
 
 Use `prismrepl::repl_commands(details = TRUE)` for the same registry from R.
 For commands taking several names, separate names with spaces; quote names
@@ -1029,6 +1073,13 @@ edited. The searchable palette stages `:shell ` for your approval, and <kbd>Tab<
 completes the Prism command name. Shell command names and arguments are handled
 by the shell when you execute them.
 
+## Import local data files
+
+`:im` opens a paste-ready import draft; `:im c` stages paths from the clipboard.
+Use the [import reference](#import-files-directly) for the complete
+format/reader table, multi-line path syntax, naming rules, Excel worksheet
+behavior, dependency installation and safety limits.
+
 ## Structural object explorer
 
 `:objects` starts at the workspace. `:objects model` filters its names, while
@@ -1051,6 +1102,10 @@ the batch. Up/Down, filtering, and opening a child still work normally.
 Press `n` again to restore the compact detail table. Unicode names are
 measured in display cells, and the original objects are unchanged. In the
 Preview tab, `h`/`l` still navigate data columns instead.
+
+For sorting, first-column filters and profiles, see
+[table exploration](#table-exploration). To compare fitted
+regressions, see [regression models](#regression-models).
 
 ### Filtering preview values
 
@@ -1092,16 +1147,16 @@ example `Slice: *d3 1/2 Age (Child) | d4 1/2 Survived (No)`. The asterisk marks
 which dimension the slice keys control. The original `dimnames` provide the
 row, column and slice labels.
 
-| Key | Action |
-| --- | --- |
-| `,` / `.` | Previous / next position in the selected dimension |
+| Key       | Action                                                       |
+| --------- | ------------------------------------------------------------ |
+| `,` / `.` | Previous / next position in the selected dimension           |
 | `d` / `D` | Select the next / previous dimension beyond rows and columns |
-| `<` / `>` | Jump to the first / last position in the selected dimension |
-| `h` / `l` | Pan the columns |
-| `[` / `]` | Previous / next row batch |
-| `s` / `S` | Sort by the first visible column |
-| `/` / `f` | Filter across all columns / the first visible column |
-| `m` | Toggle column profiles |
+| `<` / `>` | Jump to the first / last position in the selected dimension  |
+| `h` / `l` | Pan the columns                                              |
+| `[` / `]` | Previous / next row batch                                    |
+| `s` / `S` | Sort by the first visible column                             |
+| `/` / `f` | Filter across all columns / the first visible column         |
+| `m`       | Toggle column profiles                                       |
 
 Sorting, filtering and profiles use the current slice only. Moving to a
 new slice retains the filter and sorting choices but invalidates their results
@@ -1156,10 +1211,10 @@ It does not execute the source.
 | <kbd>Ctrl+S</kbd>                      | Validate and save the edited function in the workspace   |
 | <kbd>Ctrl+X</kbd> or <kbd>Escape</kbd> | Close; discard edits made since the last successful save |
 | <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd>  | Undo / redo                                              |
-| <kbd>Ctrl+F</kbd> or <kbd>Ctrl+W</kbd>   | Find literal text, ignoring case                         |
-| <kbd>F3</kbd>                            | Find all and highlight visible matches                  |
-| <kbd>F6</kbd> / <kbd>F7</kbd>              | Replace next / replace all                               |
-| <kbd>F4</kbd>                            | Smart reindent                                           |
+| <kbd>Ctrl+F</kbd> or <kbd>Ctrl+W</kbd> | Find literal text, ignoring case                         |
+| <kbd>F3</kbd>                          | Find all and highlight visible matches                   |
+| <kbd>F6</kbd> / <kbd>F7</kbd>          | Replace next / replace all                               |
+| <kbd>F4</kbd>                          | Smart reindent                                           |
 | <kbd>Ctrl+N</kbd>                      | Jump to the next match                                   |
 | <kbd>Tab</kbd>                         | Complete R names                                         |
 | Click / wheel                          | Place the cursor / move through the source               |
@@ -1177,6 +1232,9 @@ rejected with an explanation. If an attached function is still a lazy binding,
 evaluate its name explicitly once before using `:edit`; the editor does not
 force it for you. The save also checks that the target has not changed since
 it was opened.
+
+For editing an ordinary R script, see [script editing](#editing-scripts).
+Both editors support shared undo/redo, literal search and replace, and reindentation.
 
 ## Documentation, search and conditions
 
@@ -1518,9 +1576,89 @@ screen cells, real POSIX PTYs and native Windows ConPTY coverage.
 
 The GitHub workflows cover Linux, Windows and macOS, each on x86-64 and ARM64.
 A configured job is not a claim that it has run locally. Review the current
-validation record in the source repository before publishing a release.
+[validation record](https://github.com/alekrutkowski/prismrepl/blob/main/VALIDATION.md) before publishing a release.
 
-# New in the 0.7 development version
+## Licence, author and acknowledgments
+
+Copyright 2026 Alek Rutkowski. MIT licence; see [LICENSE.md](https://github.com/alekrutkowski/prismrepl/blob/main/LICENSE.md).
+Author and maintainer: Alek Rutkowski, <alek.rutkowski@gmail.com>.
+
+This package contains original terminal/editor code. It is inspired by the
+interactive workflow of Julia's REPL; it is not affiliated with Julia, radian,
+Posit, or the AI providers documented in the help guide, and contains no copied source from
+those REPLs.
+
+The following projects make this package possible. All named upstream authors,
+maintainers and contributors are gratefully acknowledged. Their authors and
+contributors retain their own copyrights and licences. Dependencies are
+installed separately; their source is not bundled here.
+
+### Required R components
+
+| Dependency                       | Contribution and attribution                                                                                           | Licence/reference                                                                  |
+| -------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| R base/methods/stats/utils/tools | R Core Team; evaluation, parser, object metadata, S4 slots and Rd rendering                                            | [R](https://www.r-project.org/), GPL-2/GPL-3                                       |
+| cli                              | Gábor Csárdi, Posit and contributors; ANSI utilities and capability checks                                             | [cli](https://cli.r-lib.org/), MIT                                                 |
+| processx                         | Gábor Csárdi, Winston Chang, Posit, Ascent Digital Services and contributors; managed completion and clipboard workers | [processx](https://processx.r-lib.org/), MIT + LICENSE                             |
+| rlang                            | Lionel Henry, Hadley Wickham, Posit and contributors; exported binding helpers for R 4.5 compatibility                 | [rlang](https://rlang.r-lib.org/), MIT                                             |
+| stringi / ICU                    | Marek Gagolewski, Bartek Tartanus, Unicode/ICU and contributors; Unicode segmentation                                  | [full licences](https://raw.githubusercontent.com/gagolews/stringi/master/LICENSE) |
+| utf8                             | Patrick O. Perry, Kirill Müller, Unicode Inc.; validation and width                                                    | [utf8](https://krlmlr.github.io/utf8/), Apache-2.0 and supplied notices            |
+
+### Optional integrations and data readers
+
+| Dependency | Contribution and attribution                                                                                                       | Licence/reference                                                                        |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
+| later      | Winston Chang, Joe Cheng, Charlie Gao, Posit and contributors; optional top-level startup scheduling                               | [later](https://later.r-lib.org/), MIT                                                   |
+| remotes    | R community authors and contributors; optional GitHub package installation                                                         | [remotes](https://remotes.r-lib.org/), MIT + LICENSE                                     |
+| jsonlite   | Jeroen Ooms and contributors; JSON import and developer renderer export                                                            | [jsonlite](https://cran.r-project.org/package=jsonlite), MIT + LICENSE                   |
+| data.table | Matt Dowle, Arun Srinivasan, Tyson Barrett and contributors; delimited data import and by-reference conversion of Excel worksheets | [data.table](https://cran.r-project.org/package=data.table); MPL-2.0 or upstream LICENSE |
+| openxlsx2  | Jordan Mark Barbone, Jan Marvin Garbuszus, openxlsx authors and contributors; XLSX/XLSM workbook and worksheet reading             | [openxlsx2](https://cran.r-project.org/package=openxlsx2); MIT + LICENSE                 |
+| readxl     | Hadley Wickham, Jennifer Bryan, Posit and contributors; legacy XLS reader                                                          | [readxl](https://cran.r-project.org/package=readxl); MIT + LICENSE                       |
+| readODS    | Gerrit-Jan Schutten, Chung-hong Chan and contributors; OpenDocument spreadsheets                                                   | [readODS](https://cran.r-project.org/package=readODS); GPL-3                             |
+| xml2       | Hadley Wickham, Jim Hester, Jeroen Ooms, Posit and contributors; XML parsing via libxml2                                           | [xml2](https://cran.r-project.org/package=xml2); MIT + LICENSE                           |
+| yaml       | Jeremy Stephens, Kirill Simonov and contributors; YAML parsing via libyaml                                                         | [yaml](https://cran.r-project.org/package=yaml); BSD-3-Clause + LICENSE                  |
+| RcppTOML   | Dirk Eddelbuettel and Mark Gillard; TOML parsing via toml++                                                                        | [RcppTOML](https://cran.r-project.org/package=RcppTOML); GPL (>= 2)                      |
+| haven      | Hadley Wickham, Evan Miller, Danny Smith and Posit; Stata, SPSS and SAS readers via ReadStat                                       | [haven](https://cran.r-project.org/package=haven); MIT + LICENSE                         |
+| R.utils    | Henrik Bengtsson and contributors; compressed delimited-file support for fread                                                     | [R.utils](https://cran.r-project.org/package=R.utils); LGPL (>= 2.1)                     |
+| arrow      | Apache Arrow project and contributors; Parquet and Feather readers                                                                 | [arrow](https://cran.r-project.org/package=arrow); Apache-2.0                            |
+| fst        | Mark Klik and contributors; compressed data-frame serialization                                                                    | [fst](https://cran.r-project.org/package=fst); AGPL-3 or upstream LICENSE                |
+| qs2        | Travers Ching and contributors, including the Zstandard authors; QS2 and QDATA serialization                                       | [qs2](https://cran.r-project.org/package=qs2); GPL-3                                     |
+| foreign    | R Core Team and contributors; DBF reader                                                                                           | [foreign](https://cran.r-project.org/package=foreign); GPL (>= 2)                        |
+| fixest     | Laurent Bergé and contributors; regression-model summaries, fit statistics and confidence intervals                                | [fixest](https://cran.r-project.org/package=fixest); GPL-3                               |
+
+### Development, tests and figures
+
+| Dependency              | Contribution and attribution                                                                                                      | Licence/reference                                                                    |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| ps                      | Jay Loden, Dave Daeschler, Giampaolo Rodola', Gábor Csárdi and Posit; process inspection in worker lifecycle probes               | [ps](https://ps.r-lib.org/), MIT + LICENSE                                           |
+| pkgload                 | Hadley Wickham, Winston Chang, Jim Hester, Lionel Henry, Posit and R Core contributors; source-mode development probes            | [pkgload](https://pkgload.r-lib.org/), MIT + LICENSE                                 |
+| testthat                | Hadley Wickham, Posit, R Core and contributors; development tests                                                                 | [testthat](https://testthat.r-lib.org/), MIT                                         |
+| withr                   | Jim Hester, Lionel Henry, Kirill Müller, Kevin Ushey, Hadley Wickham, Winston Chang, Posit and contributors; scoped test settings | [withr](https://withr.r-lib.org/), MIT                                               |
+| roxygen2                | Hadley Wickham, Peter Danenberg, Gábor Csárdi, Manuel Eugster and Posit; documentation generation                                 | [roxygen2](https://roxygen2.r-lib.org/), MIT                                         |
+| rcmdcheck               | Gábor Csárdi and contributors; development checks                                                                                 | [rcmdcheck](https://rcmdcheck.r-lib.org/), MIT                                       |
+| r-lib/actions           | R community maintainers; CI setup and checking                                                                                    | [r-lib/actions](https://github.com/r-lib/actions), MIT                               |
+| GitHub Actions          | GitHub and contributors; checkout and artifact transfer                                                                           | [actions](https://github.com/actions), individual MIT licences                       |
+| Pillow                  | Alex Clark and contributors; optional developer-only figure rendering                                                             | [Pillow](https://github.com/python-pillow/Pillow/blob/main/LICENSE), MIT-CMU         |
+| DejaVu Sans Mono        | DejaVu contributors; optional local font for developer figures                                                                    | [DejaVu](https://dejavu-fonts.github.io/License.html), Bitstream/DejaVu/Arev notices |
+| Python standard library | Python Software Foundation and contributors; optional developer-only PTY/release scripts                                          | [Python](https://docs.python.org/3/license.html), PSF licence                        |
+
+
+Optional clipboard helpers are installed separately: [wl-clipboard](https://github.com/bugaevc/wl-clipboard), [xclip](https://github.com/astrand/xclip), and [xsel](https://github.com/kfish/xsel). Their upstream licences apply; no helper source is bundled. Native Windows clipboard support uses Microsoft's documented Win32 APIs.
+
+The optional Git executable is used for repository inspection under its own
+[GPL-2.0 licence](https://git-scm.com/about/free-and-open-source). AI provider
+names identify optional external web destinations. These services are not
+runtime dependencies, bundled clients, or an affiliation. Their product names
+and marks belong to their respective owners. The [`searcher` documentation](https://cran.r-project.org/package=searcher) by
+James Balamuta is acknowledged as a reference for browser URL conventions;
+its code is neither used nor bundled.
+
+The full upstream author lists, citation information, and licence files are
+available from the linked project or CRAN pages. These credits cover direct
+runtime, optional and developer dependencies, not every transitive dependency.
+For installed R packages, `citation("packageName")` and
+`packageDescription("packageName")` provide version-specific attribution.
+The retained renderer figures have their own [provenance and credits](https://github.com/alekrutkowski/prismrepl/blob/main/tools/figures/README.md).
 
 ## Numbered input and recall
 
@@ -1578,18 +1716,18 @@ creates an empty buffer for a new file. Paths with spaces are accepted; quote
 ambiguous paths. The current editor limits (`max_paste`, `max_lines`) still apply.
 The script editor shares syntax highlighting, completion and editing with `:edit`.
 
-| Shortcut | Operation |
-| --- | --- |
-| <kbd>Ctrl+S</kbd> | Save file explicitly |
-| <kbd>Ctrl+X</kbd>, <kbd>Esc</kbd> | Close; confirm discard if modified |
-| <kbd>Ctrl+Z</kbd>, <kbd>Ctrl+Y</kbd> | Undo, redo |
-| <kbd>Ctrl+F</kbd> (also Ctrl+W) | Find literal text, case-insensitive |
-| <kbd>Ctrl+N</kbd> | Next match, wrapping at end |
-| <kbd>F3</kbd> | Find all and highlight visible matches |
-| <kbd>F6</kbd> | Replace next match |
-| <kbd>F7</kbd> | Replace every match in one undoable edit |
-| <kbd>F4</kbd> | Smart reindent |
-| <kbd>F5</kbd> | Stage current script in the console for review and execution |
+| Shortcut                             | Operation                                                    |
+| ------------------------------------ | ------------------------------------------------------------ |
+| <kbd>Ctrl+S</kbd>                    | Save file explicitly                                         |
+| <kbd>Ctrl+X</kbd>, <kbd>Esc</kbd>    | Close; confirm discard if modified                           |
+| <kbd>Ctrl+Z</kbd>, <kbd>Ctrl+Y</kbd> | Undo, redo                                                   |
+| <kbd>Ctrl+F</kbd> (also Ctrl+W)      | Find literal text, case-insensitive                          |
+| <kbd>Ctrl+N</kbd>                    | Next match, wrapping at end                                  |
+| <kbd>F3</kbd>                        | Find all and highlight visible matches                       |
+| <kbd>F6</kbd>                        | Replace next match                                           |
+| <kbd>F7</kbd>                        | Replace every match in one undoable edit                     |
+| <kbd>F4</kbd>                        | Smart reindent                                               |
+| <kbd>F5</kbd>                        | Stage current script in the console for review and execution |
 
 Search and replace accept literal strings, not regular expressions. Replace
 prompts first for search text and then for replacement text. Empty replacement
@@ -1684,27 +1822,27 @@ code is printed, then executed in the current workspace. Reader packages are
 optional, loaded only when explicitly importing, and never installed automatically.
 A batch stops if a reader errors; earlier successful imports remain available.
 
-| Format | Reader / result |
-| --- | --- |
-| CSV, TSV, TAB, PSV | `data.table::fread()`; data.table |
-| XLSX, XLSM | `openxlsx2::wb_load()`, `read_xlsx()` and `data.table::setDT()`; named list of all worksheets |
-| XLS | `readxl::read_xls()` |
-| ODS | `readODS::read_ods()` |
-| RDS | `readRDS()` |
-| RDA, RData | `load()` into isolated environment, return a named list |
-| TXT, LOG | `readLines()`; character vector, one element per line |
-| JSON | `jsonlite::read_json(simplifyVector = FALSE)`; nested list |
-| XML | `xml2::read_xml()` and `as_list()`; nested list, XML attributes and namespaces retained by xml2's conversion |
-| YAML, YML | `yaml::read_yaml(eval.expr = FALSE)` |
-| TOML | `RcppTOML::parseTOML()` |
-| Stata DTA | `haven::read_dta()`; labelled values, modern Stata formats supported by haven |
-| SPSS SAV, ZSAV, POR | `haven` format-specific readers |
-| SAS SAS7BDAT, XPT | `haven` format-specific readers |
-| Parquet, Feather | `arrow` format-specific readers |
-| FST | `fst::read_fst()` |
-| QS2 | `qs2::qs_read()` |
-| QDATA | `qs2::qd_read()` |
-| DBF | `foreign::read.dbf()` |
+| Format              | Reader / result                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------------------ |
+| CSV, TSV, TAB, PSV  | `data.table::fread()`; data.table                                                                            |
+| XLSX, XLSM          | `openxlsx2::wb_load()`, `read_xlsx()` and `data.table::setDT()`; named list of all worksheets                |
+| XLS                 | `readxl::read_xls()`                                                                                         |
+| ODS                 | `readODS::read_ods()`                                                                                        |
+| RDS                 | `readRDS()`                                                                                                  |
+| RDA, RData          | `load()` into isolated environment, return a named list                                                      |
+| TXT, LOG            | `readLines()`; character vector, one element per line                                                        |
+| JSON                | `jsonlite::read_json(simplifyVector = FALSE)`; nested list                                                   |
+| XML                 | `xml2::read_xml()` and `as_list()`; nested list, XML attributes and namespaces retained by xml2's conversion |
+| YAML, YML           | `yaml::read_yaml(eval.expr = FALSE)`                                                                         |
+| TOML                | `RcppTOML::parseTOML()`                                                                                      |
+| Stata DTA           | `haven::read_dta()`; labelled values, modern Stata formats supported by haven                                |
+| SPSS SAV, ZSAV, POR | `haven` format-specific readers                                                                              |
+| SAS SAS7BDAT, XPT   | `haven` format-specific readers                                                                              |
+| Parquet, Feather    | `arrow` format-specific readers                                                                              |
+| FST                 | `fst::read_fst()`                                                                                            |
+| QS2                 | `qs2::qs_read()`                                                                                             |
+| QDATA               | `qs2::qd_read()`                                                                                             |
+| DBF                 | `foreign::read.dbf()`                                                                                        |
 
 Legacy `.qs` files cannot be read by `qs2`. The old `qs` package was archived
 and is not supported on R 4.6. Convert legacy files using an R 4.5 or earlier
@@ -1718,6 +1856,10 @@ only trusted serialized files. Select individual sheets or customize advanced
 reader options by editing and running ordinary R code. Legacy XLS and ODS
 imports still use their default-sheet readers.
 The local-only import command is not a general file download mechanism.
+Quote paths that contain an ambiguous supported extension followed by whitespace,
+or that would otherwise be confused with the `clipboard` or `c` subcommand.
+Install only the optional readers you need; see
+[optional reader installation](#optional-data-readers-and-integrations).
 
 Reader reference documentation: [openxlsx2](https://janmarvin.github.io/openxlsx2/),
 [data.table](https://rdatatable.gitlab.io/data.table/reference/fread.html),
@@ -1733,14 +1875,14 @@ Open a data frame, data.table, matrix or array with `:view object`, then enter
 its Preview tab (matrices and arrays start there). Existing paging and structural
 browsing remain available.
 
-| Key | Action |
-| --- | --- |
-| `h`, `l` | Move first visible column left or right |
+| Key      | Action                                                |
+| -------- | ----------------------------------------------------- |
+| `h`, `l` | Move first visible column left or right               |
 | `s`, `S` | Sort by first visible column, ascending or descending |
-| `u` | Clear sorting |
-| `f` | Filter first visible column |
-| `/` | Filter values across columns |
-| `m` | Toggle column profiles |
+| `u`      | Clear sorting                                         |
+| `f`      | Filter first visible column                           |
+| `/`      | Filter values across columns                          |
+| `m`      | Toggle column profiles                                |
 
 Column filtering supports literal substring matches, `is.na`, `!is.na` and numeric
 predicates such as `>= 100`, `!= 0` and `< 3.5`. Sorting and filtering use original
@@ -1792,11 +1934,14 @@ against dispatch to custom methods.
 
 The package keeps the same mandatory Imports and native terminal layer. The undo
 journal records local changed spans and bounds retained history; signature lookup
-runs after a pause and caps input size. Expensive import, model and table work is
-explicit, with no background process or mandatory extra package.
+runs after a pause and caps input size. Expensive import, model and table work is explicit, with no mandatory extra
+package. Explicit clipboard reads and CRAN-index completion use bounded
+subprocesses; ordinary typing does not launch them.
 
 Run `tools/benchmark-enhancements.R` with the original package installed, then
-again with the development package installed, in otherwise comparable sessions:
+again with the development package installed, in otherwise comparable sessions.
+See [benchmark instructions](https://github.com/alekrutkowski/prismrepl/blob/main/docs/testing.md#compare-responsiveness-against-the-06-baseline)
+for separate libraries, comparison thresholds and array benchmarks:
 
 ```sh
 Rscript tools/benchmark-enhancements.R baseline.tsv
@@ -1808,4 +1953,4 @@ and a million-row preview. Candidate-only workloads measure sorting, numeric
 filtering and signature calculation. Compare median and range, investigate changes
 and repeat on Windows and Linux with representative data. This harness reports
 measurements rather than asserting an unmeasured speed guarantee. See the
-validation record in the source repository for completed and pending checks.
+[validation record](https://github.com/alekrutkowski/prismrepl/blob/main/VALIDATION.md) for completed and pending checks.

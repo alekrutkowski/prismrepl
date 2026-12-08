@@ -56,18 +56,18 @@ creates an empty buffer for a new file. Paths with spaces are accepted; quote
 ambiguous paths. The current editor limits (`max_paste`, `max_lines`) still apply.
 The script editor shares syntax highlighting, completion and editing with `:edit`.
 
-| Shortcut | Operation |
-| --- | --- |
-| <kbd>Ctrl+S</kbd> | Save file explicitly |
-| <kbd>Ctrl+X</kbd>, <kbd>Esc</kbd> | Close; confirm discard if modified |
-| <kbd>Ctrl+Z</kbd>, <kbd>Ctrl+Y</kbd> | Undo, redo |
-| <kbd>Ctrl+F</kbd> (also Ctrl+W) | Find literal text, case-insensitive |
-| <kbd>Ctrl+N</kbd> | Next match, wrapping at end |
-| <kbd>F3</kbd> | Find all and highlight visible matches |
-| <kbd>F6</kbd> | Replace next match |
-| <kbd>F7</kbd> | Replace every match in one undoable edit |
-| <kbd>F4</kbd> | Smart reindent |
-| <kbd>F5</kbd> | Stage current script in the console for review and execution |
+| Shortcut                             | Operation                                                    |
+| ------------------------------------ | ------------------------------------------------------------ |
+| <kbd>Ctrl+S</kbd>                    | Save file explicitly                                         |
+| <kbd>Ctrl+X</kbd>, <kbd>Esc</kbd>    | Close; confirm discard if modified                           |
+| <kbd>Ctrl+Z</kbd>, <kbd>Ctrl+Y</kbd> | Undo, redo                                                   |
+| <kbd>Ctrl+F</kbd> (also Ctrl+W)      | Find literal text, case-insensitive                          |
+| <kbd>Ctrl+N</kbd>                    | Next match, wrapping at end                                  |
+| <kbd>F3</kbd>                        | Find all and highlight visible matches                       |
+| <kbd>F6</kbd>                        | Replace next match                                           |
+| <kbd>F7</kbd>                        | Replace every match in one undoable edit                     |
+| <kbd>F4</kbd>                        | Smart reindent                                               |
+| <kbd>F5</kbd>                        | Stage current script in the console for review and execution |
 
 Search and replace accept literal strings, not regular expressions. Replace
 prompts first for search text and then for replacement text. Empty replacement
@@ -162,27 +162,27 @@ code is printed, then executed in the current workspace. Reader packages are
 optional, loaded only when explicitly importing, and never installed automatically.
 A batch stops if a reader errors; earlier successful imports remain available.
 
-| Format | Reader / result |
-| --- | --- |
-| CSV, TSV, TAB, PSV | `data.table::fread()`; data.table |
-| XLSX, XLSM | `openxlsx2::wb_load()`, `read_xlsx()` and `data.table::setDT()`; named list of all worksheets |
-| XLS | `readxl::read_xls()` |
-| ODS | `readODS::read_ods()` |
-| RDS | `readRDS()` |
-| RDA, RData | `load()` into isolated environment, return a named list |
-| TXT, LOG | `readLines()`; character vector, one element per line |
-| JSON | `jsonlite::read_json(simplifyVector = FALSE)`; nested list |
-| XML | `xml2::read_xml()` and `as_list()`; nested list, XML attributes and namespaces retained by xml2's conversion |
-| YAML, YML | `yaml::read_yaml(eval.expr = FALSE)` |
-| TOML | `RcppTOML::parseTOML()` |
-| Stata DTA | `haven::read_dta()`; labelled values, modern Stata formats supported by haven |
-| SPSS SAV, ZSAV, POR | `haven` format-specific readers |
-| SAS SAS7BDAT, XPT | `haven` format-specific readers |
-| Parquet, Feather | `arrow` format-specific readers |
-| FST | `fst::read_fst()` |
-| QS2 | `qs2::qs_read()` |
-| QDATA | `qs2::qd_read()` |
-| DBF | `foreign::read.dbf()` |
+| Format              | Reader / result                                                                                              |
+| ------------------- | ------------------------------------------------------------------------------------------------------------ |
+| CSV, TSV, TAB, PSV  | `data.table::fread()`; data.table                                                                            |
+| XLSX, XLSM          | `openxlsx2::wb_load()`, `read_xlsx()` and `data.table::setDT()`; named list of all worksheets                |
+| XLS                 | `readxl::read_xls()`                                                                                         |
+| ODS                 | `readODS::read_ods()`                                                                                        |
+| RDS                 | `readRDS()`                                                                                                  |
+| RDA, RData          | `load()` into isolated environment, return a named list                                                      |
+| TXT, LOG            | `readLines()`; character vector, one element per line                                                        |
+| JSON                | `jsonlite::read_json(simplifyVector = FALSE)`; nested list                                                   |
+| XML                 | `xml2::read_xml()` and `as_list()`; nested list, XML attributes and namespaces retained by xml2's conversion |
+| YAML, YML           | `yaml::read_yaml(eval.expr = FALSE)`                                                                         |
+| TOML                | `RcppTOML::parseTOML()`                                                                                      |
+| Stata DTA           | `haven::read_dta()`; labelled values, modern Stata formats supported by haven                                |
+| SPSS SAV, ZSAV, POR | `haven` format-specific readers                                                                              |
+| SAS SAS7BDAT, XPT   | `haven` format-specific readers                                                                              |
+| Parquet, Feather    | `arrow` format-specific readers                                                                              |
+| FST                 | `fst::read_fst()`                                                                                            |
+| QS2                 | `qs2::qs_read()`                                                                                             |
+| QDATA               | `qs2::qd_read()`                                                                                             |
+| DBF                 | `foreign::read.dbf()`                                                                                        |
 
 Legacy `.qs` files cannot be read by `qs2`. The old `qs` package was archived
 and is not supported on R 4.6. Convert legacy files using an R 4.5 or earlier
@@ -196,6 +196,10 @@ only trusted serialized files. Select individual sheets or customize advanced
 reader options by editing and running ordinary R code. Legacy XLS and ODS
 imports still use their default-sheet readers.
 The local-only import command is not a general file download mechanism.
+Quote paths that contain an ambiguous supported extension followed by whitespace,
+or that would otherwise be confused with the `clipboard` or `c` subcommand.
+Install only the optional readers you need; see
+[optional reader installation](getting-started.md#optional-data-readers-and-integrations).
 
 Reader reference documentation: [openxlsx2](https://janmarvin.github.io/openxlsx2/),
 [data.table](https://rdatatable.gitlab.io/data.table/reference/fread.html),
@@ -211,14 +215,14 @@ Open a data frame, data.table, matrix or array with `:view object`, then enter
 its Preview tab (matrices and arrays start there). Existing paging and structural
 browsing remain available.
 
-| Key | Action |
-| --- | --- |
-| `h`, `l` | Move first visible column left or right |
+| Key      | Action                                                |
+| -------- | ----------------------------------------------------- |
+| `h`, `l` | Move first visible column left or right               |
 | `s`, `S` | Sort by first visible column, ascending or descending |
-| `u` | Clear sorting |
-| `f` | Filter first visible column |
-| `/` | Filter values across columns |
-| `m` | Toggle column profiles |
+| `u`      | Clear sorting                                         |
+| `f`      | Filter first visible column                           |
+| `/`      | Filter values across columns                          |
+| `m`      | Toggle column profiles                                |
 
 Column filtering supports literal substring matches, `is.na`, `!is.na` and numeric
 predicates such as `>= 100`, `!= 0` and `< 3.5`. Sorting and filtering use original
@@ -270,11 +274,14 @@ against dispatch to custom methods.
 
 The package keeps the same mandatory Imports and native terminal layer. The undo
 journal records local changed spans and bounds retained history; signature lookup
-runs after a pause and caps input size. Expensive import, model and table work is
-explicit, with no background process or mandatory extra package.
+runs after a pause and caps input size. Expensive import, model and table work is explicit, with no mandatory extra
+package. Explicit clipboard reads and CRAN-index completion use bounded
+subprocesses; ordinary typing does not launch them.
 
 Run `tools/benchmark-enhancements.R` with the original package installed, then
-again with the development package installed, in otherwise comparable sessions:
+again with the development package installed, in otherwise comparable sessions.
+See [benchmark instructions](testing.md#compare-responsiveness-against-the-06-baseline)
+for separate libraries, comparison thresholds and array benchmarks:
 
 ```sh
 Rscript tools/benchmark-enhancements.R baseline.tsv
