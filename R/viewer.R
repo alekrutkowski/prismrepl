@@ -5,7 +5,10 @@
 #' a child; Left or Backspace returns to its parent. Tab switches children,
 #' preview, and attributes. `/` filters child names in structural views and
 #' underlying values in Preview. Table filters match rows across columns before
-#' bounded paging; original row identifiers are retained. `[` and `]` change
+#' bounded paging; original row identifiers are retained. Arrays with three or
+#' more dimensions show a matrix slice: `,`/`.` move through the selected extra
+#' dimension, `d`/`D` select the dimension, and `<`/`>` jump to its ends.
+#' Sorting and filtering apply to the current slice. `[` and `]` change
 #' batches. Enter keeps a filter; Escape restores the previous filter and position.
 #' Arrow and Page keys move the selection. Mouse clicks and the wheel are
 #' supported when enabled. F2 shows explorer shortcuts; `q` closes the viewer.
@@ -25,7 +28,7 @@
 #' @param label Name shown at the root of the breadcrumb.
 #' @param filter Initial literal, case-insensitive filter. It matches child names
 #'   in structural views (an integer also selects an index) and values when an
-#'   atomic object starts in Preview.
+#'   atomic object or ordinary array starts in Preview.
 #' @return Initial prepared structural text invisibly.
 #' @export
 #' @examples
@@ -240,7 +243,7 @@ view_help <- function(topic = NULL, package = NULL, config = repl_config()) {
       if (!is.null(guard)) term_output_close(guard)
     }
   }, add = TRUE)
-  handle <- if (interactive()) term_open(mouse = isTRUE(config$mouse)) else NULL
+  handle <- if (interactive()) term_open(mouse = isTRUE(config$mouse), max_paste = if (is.null(config$max_paste)) 100000L else config$max_paste) else NULL
   if (is.null(handle)) {
     if (!is.null(guard)) term_output_close(guard)
     guard <- NULL

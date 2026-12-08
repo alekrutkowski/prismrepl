@@ -130,8 +130,13 @@ test_that("primitive filters search full text and preserve atomic leaves", {
   state <- preview_filter_type(state, "absent", cfg)
   expect_true(any(grepl("(No matching values)", .explorer_content(state$stack[[1L]], 80L)$lines, fixed = TRUE)))
   array <- array(as.character(1:24), c(2L, 3L, 4L))
+  # A multidimensional array is now a matrix slice, not a linear vector.
   state <- preview_filter_type(preview_filter_state(array), "24", cfg)
-  expect_identical(.explorer_preview_load(state$stack[[1L]])$indices, 24L)
+  expect_identical(.explorer_preview_load(state$stack[[1L]])$indices, integer())
+  state <- .explorer_apply(state, preview_filter_event("enter"), cfg)
+  state <- .explorer_apply(state, preview_filter_event(text = ">"), cfg)
+  expect_identical(.explorer_preview_load(state$stack[[1L]])$indices, 2L)
+  expect_identical(.explorer_preview_column(.explorer_preview_load(state$stack[[1L]])$spec, 3L, 2L), '"24"')
 })
 
 test_that("preview filtering remains passive for custom classes and list cells", {

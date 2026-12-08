@@ -1,27 +1,28 @@
 #' Describe Safe Value Rows for a Preview
 #' @param x The inspected value.
+#' @param slice Positions in dimensions 3 and higher; NULL selects the first slice.
 #' @return A list describing table rows, vector elements, or bounded summary text.
 #' @noRd
-.explorer_preview_spec <- function(x) {
+.explorer_preview_spec <- function(x, slice = NULL) {
   raw <- .explorer_raw(x)
   dims <- attr(x, "dim", exact = TRUE)
   dataframe <- is.list(x) && !isS4(x) && inherits(x, "data.frame")
-  kind <- if (dataframe || (!isS4(x) && is.atomic(raw) && length(dims) == 2L)) "table"
-    else if (.explorer_leaf(x)) "vector" else "text"
+  array <- !dataframe && !isS4(x) && (is.atomic(raw) || is.list(raw)) && length(dims) > 0L
+  kind <- if (dataframe || (array && length(dims) >= 2L)) "table"
+    else if (.explorer_leaf(x) || array) "vector" else "text"
   count <- if (dataframe) base::.row_names_info(x, 2L) else
     if (kind == "table") dims[[1L]] else if (kind == "vector") length(raw) else 0L
   columns <- if (dataframe) lapply(raw, .explorer_raw) else NULL
-  names <- if (dataframe) attr(x, "names", exact = TRUE) else {
-    dn <- attr(x, "dimnames", exact = TRUE)
-    if (kind == "table" && length(dn) >= 2L) dn[[2L]] else attr(x, "names", exact = TRUE)
-  }
+  dn <- attr(x, "dimnames", exact = TRUE)
+  names <- if (dataframe) attr(x, "names", exact = TRUE) else
+    if (array && length(dn)) dn[[if (kind == "table") 2L else 1L]] else attr(x, "names", exact = TRUE)
   row_names <- if (dataframe) {
     rn <- base::.row_names_info(x, 0L)
     if (length(rn) == 2L && is.na(rn[[1L]])) NULL else rn
-  } else {
-    dn <- attr(x, "dimnames", exact = TRUE)
-    if (kind == "table" && length(dn)) dn[[1L]] else NULL
-  }
+  } else if (kind == "table" && length(dn)) dn[[1L]] else NULL
+  # Keep the original underlying storage, not a copied matrix slice.
+  extra <- if (array && length(dims) > 2L) dims[-c(1L, 2L)] else NULL
+  if (length(extra) && any(extra == 0L)) count <- 0L
   out <- list(kind = kind, raw = raw, count = count,
     columns = if (dataframe) length(raw) else if (kind == "table") dims[[2L]] else 1L,
     dataframe = dataframe, values = columns, names = names, row_names = row_names,
@@ -29,10 +30,82 @@
       cls <- attr(v, "class", exact = TRUE)
       if (is.null(cls)) typeof(v) else cls
     }) else NULL,
-    templates = if (dataframe) lapply(raw, .explorer_template) else .explorer_template(x))
+    templates = if (dataframe) lapply(raw, .explorer_template) else .explorer_template(x),
+    base_offset = 0, array_extra = extra,
+    array_slice = if (length(extra)) as.integer(extra > 0L) else NULL,
+    array_dimnames = if (length(extra)) dn else NULL)
+  if (!is.null(slice)) out <- .explorer_array_set_slice(out, slice)
   stopifnot("preview kind must be recognized" = out$kind %in% c("table", "vector", "text"),
     "preview row count must be nonnegative" = .is_count(out$count),
     "preview column count must be nonnegative" = .is_count(out$columns))
+  out
+}
+
+#' Select an Array Slice by Updating Its Offset, Not Its Stored Values
+#' @param spec Existing preview descriptor.
+#' @param slice Positions in dimensions 3 and higher.
+#' @return Descriptor sharing the original underlying storage with a new offset.
+#' @noRd
+.explorer_array_set_slice <- function(spec, slice) {
+  extra <- spec$array_extra
+  stopifnot("slice must give one valid position per extra dimension" =
+    length(extra) > 0L && is.numeric(slice) && length(slice) == length(extra) && !anyNA(slice) &&
+    all(slice == trunc(slice) & slice >= as.integer(extra > 0L) & slice <= extra))
+  spec$array_slice <- as.integer(slice)
+  # R is column-major. Double strides avoid integer overflow for long arrays.
+  spec$base_offset <- if (spec$count && spec$columns && all(extra > 0L)) {
+    strides <- cumprod(c(1, as.double(extra)))[seq_along(extra)]
+    as.double(spec$count) * spec$columns * sum((slice - 1) * strides)
+  } else 0
+  stopifnot("slice offset must identify underlying storage" =
+    is.finite(spec$base_offset) && spec$base_offset >= 0 &&
+    (!spec$count || !spec$columns || spec$base_offset + as.double(spec$count) * spec$columns <= length(spec$raw)))
+  spec
+}
+
+#' Reuse a Preview Descriptor Until Its Array Slice Changes
+#' @param node Explorer node.
+#' @return Cached descriptor for the current slice.
+#' @noRd
+.explorer_preview_cached <- function(node) {
+  spec <- node$cache$preview_spec
+  if (is.null(spec) || (!is.null(node$array_slice) && !identical(node$array_slice, spec$array_slice))) {
+    spec <- if (is.null(spec)) .explorer_preview_spec(node$value, node$array_slice) else
+      .explorer_array_set_slice(spec, node$array_slice)
+    node$cache$preview_spec <- spec
+    # Row indices and profiles are meaningful only within one slice. Keep
+    # the user's filter and sort settings, but not results from an old slice.
+    node$cache$preview_query <- NULL
+    node$cache$preview_matches <- NULL
+    node$cache$preview_order_key <- NULL
+    node$cache$preview_order <- NULL
+    node$cache$profiles <- NULL
+  }
+  spec
+}
+
+#' Label the Current Array Slice and Selected Dimension
+#' @param spec Preview descriptor for an array.
+#' @param axis Selected extra dimension (one-based relative to dimension 3).
+#' @return One terminal-safe heading, with the selected dimension first.
+#' @noRd
+.explorer_array_heading <- function(spec, axis = 1L) {
+  if (any(spec$array_extra == 0L)) return("No slices: an extra dimension has length zero.")
+  stopifnot("axis must identify an extra dimension" = .is_count(axis, 1L) && axis <= length(spec$array_extra))
+  dn <- spec$array_dimnames
+  axis_names <- names(dn)
+  labels <- vapply(c(axis, setdiff(seq_along(spec$array_extra), axis)), function(i) {
+    d <- i + 2L
+    pos <- spec$array_slice[[i]]
+    name <- if (length(axis_names) >= d && !is.na(axis_names[[d]]) && nzchar(axis_names[[d]]))
+      .explorer_text(axis_names[[d]]) else ""
+    value <- if (length(dn) >= d && length(dn[[d]]) >= pos) dn[[d]][[pos]] else NULL
+    paste0(if (i == axis) "*", "d", d, " ", pos, "/", spec$array_extra[[i]],
+      if (nzchar(name)) paste0(" ", name),
+      if (length(value) && !is.na(value) && nzchar(value)) paste0(" (", .explorer_text(value), ")"))
+  }, character(1L))
+  out <- paste0("Slice: ", paste(labels, collapse = " | "))
+  stopifnot("slice heading must be nonmissing text" = .is_text(out))
   out
 }
 
@@ -88,10 +161,12 @@
     "indices must identify original rows" = is.numeric(indices) && !anyNA(indices) &&
       all(indices >= 1L & indices <= spec$count))
   if (!length(indices)) return(character())
-  if (spec$kind == "vector") {
-    out <- .explorer_preview_atom(spec$raw[indices], spec$templates)
-  } else if (!spec$dataframe) {
-    out <- .explorer_preview_atom(spec$raw[(column - 1L) * spec$count + indices], spec$templates)
+  if (!spec$dataframe) {
+    positions <- if (spec$kind == "vector") indices else
+      spec$base_offset + as.double(column - 1L) * spec$count + indices
+    selected <- spec$raw[positions]
+    out <- if (is.list(selected)) .explorer_text(vapply(selected, .explorer_brief, character(1L), items = 1L)) else
+      .explorer_preview_atom(selected, spec$templates)
   } else {
     value <- spec$values[[column]]
     template <- spec$templates[[column]]
@@ -158,10 +233,8 @@
 .explorer_preview_load <- function(node) {
   stopifnot("node must select Preview" = is.list(node) && identical(node$view, "preview"))
   spec <- node$cache$preview_spec
-  if (is.null(spec)) {
-    spec <- .explorer_preview_spec(node$value)
-    node$cache$preview_spec <- spec
-  }
+  if (is.null(spec) || (!is.null(node$array_slice) && !identical(node$array_slice, spec$array_slice)))
+    spec <- .explorer_preview_cached(node)
   if (identical(spec$kind, "text")) return(NULL)
   matches <- NULL
   filter_column <- if (is.null(node$filter_column)) 0L else node$filter_column
@@ -222,20 +295,27 @@
 #' Format Bounded Table Rows with Their Original Identifiers
 #' @param selection Loaded preview page.
 #' @param width Content width.
+#' @param max_columns Maximum visible columns.
 #' @return Table heading, body and displayed-column scope.
 #' @noRd
-.explorer_preview_table <- function(selection, width) {
+.explorer_preview_table <- function(selection, width, max_columns = 8L) {
   stopifnot("selection must contain table rows" = selection$spec$kind == "table",
-    "width must be positive" = .is_count(width, 1L))
+    "width must be positive" = .is_count(width, 1L),
+    "maximum columns must be positive" = .is_count(max_columns, 1L))
   spec <- selection$spec
+  if (length(spec$array_extra) && any(spec$array_extra == 0L))
+    return("(No slices: an extra dimension has length zero.)")
+  if (!spec$columns) return(c("(No columns)", paste0(spec$count, " rows; 0 columns.")))
   indices <- selection$indices
   row_labels <- .explorer_preview_labels(spec, indices)
   row_width <- min(max(5L, nchar(as.character(spec$count)), .panel_cells(row_labels)),
     max(5L, width %/% 3L))
   start <- min(max(0L, spec$columns - 1L), if (is.null(selection$column_offset)) 0L else selection$column_offset)
-  nc <- min(8L, spec$columns - start, max(1L, (width - row_width - 1L) %/% 10L))
+  nc <- min(max_columns, spec$columns - start, max(1L, (width - row_width - 1L) %/% 10L))
   columns <- start + seq_len(nc)
-  labels <- if (is.null(spec$names)) paste0("V", columns) else spec$names[columns]
+  labels <- if (is.null(spec$names)) {
+    if (length(spec$array_extra)) paste0("[,", columns, "]") else paste0("V", columns)
+  } else spec$names[columns]
   labels[is.na(labels)] <- "<NA>"
   labels <- .explorer_text(labels)
   sorted <- match(selection$sort_column, columns, nomatch = 0L)

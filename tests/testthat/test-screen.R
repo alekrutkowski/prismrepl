@@ -248,13 +248,16 @@ test_that("condition cards reflow and historical source follows theme changes", 
   expect_true(all(vapply(narrow, .screen_width, numeric(1)) <= 30L))
   expect_true(any(grepl("[ERROR]", screen_plain(narrow), fixed = TRUE)))
   code <- 'x <- "first\nsecond"'
-  styled <- paste0(c("r> ", "+  "), .highlight_r_window(code, 1L, 2L, fixture$config$theme, TRUE))
-  attr(styled, "prism_source") <- list(text = code, prefixes = c("r> ", "+  "))
+  prompts <- .numbered_history_prompts(42)
+  prefixes <- c(prompts$prompt, prompts$continuation)
+  styled <- paste0(prefixes, .highlight_r_window(code, 1L, 2L, fixture$config$theme, TRUE))
+  attr(styled, "prism_source") <- list(text = code, prefixes = prefixes)
   screen_append(fixture$screen, styled, "input", ansi = TRUE)
   source <- fixture$screen$entries[[2L]]
   dark <- .screen_entry_lines(source, fixture$config, 80L)
   fixture$config$theme <- repl_theme("paper", color_depth = fixture$config$color_depth)
   light <- .screen_entry_lines(source, fixture$config, 80L)
+  expect_identical(screen_plain(dark), c('[42] r> x <- "first', '     +  second"'))
   expect_identical(screen_plain(dark), screen_plain(light))
   expect_false(identical(dark, light))
   tiny <- screen_state(max_lines = 1L)

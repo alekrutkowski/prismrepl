@@ -51,22 +51,27 @@ def wait_host_input():
 try:
     wait_for('> ')
     send('cat("BASIC_CLEDIT=",capabilities("cledit"),"\\n",sep="");prismrepl::repl(mode="basic",config=prismrepl::repl_config(color=FALSE,status=character()));cat("BASIC_DONE\\n");q("no")\n')
-    wait_for('r> ')
+    wait_for('[1] r> ')
     send('\n')
     send('cat("BLANK_OK\\n")\n')
     wait_for('\nBLANK_OK\n')
     send('f <- function(x) {\n')
-    wait_for('+  ')
+    wait_for('    +  ')
     send('x + 2\n}\n')
     send('cat("BASIC_MULTI=",f(3),"\\n",sep="")\n')
-    wait_for('\nBASIC_MULTI=5\nr> ')
+    wait_for('\nBASIC_MULTI=5\n[4] r> ')
+    send(':recall 2\n')
+    wait_for('Recalled expression shown above.')
+    wait_for('[5] r> ')
+    send('\n')  # Explicitly approve the recalled multiline function.
+    wait_for('[6] r> ')
     wait_host_input()
     send('\x04')
     wait_for('BASIC_DONE\n')
     proc.wait(timeout=5)
     assert proc.returncode == 0
     assert terminal_snapshot(slave) == before
-    print('Basic PTY passed: blank line, multiline input, Ctrl+D, terminal restoration.')
+    print('Basic PTY passed: numbered prompts, blank line, multiline recall, Ctrl+D, terminal restoration.')
 finally:
     if proc.poll() is None:
         proc.terminate()

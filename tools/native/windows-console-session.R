@@ -158,7 +158,7 @@
   before_repl <- snapshot()
   prismrepl::repl(config = prismrepl::repl_config(
     ui = "fullscreen", theme = "black", color = TRUE, sidebar = TRUE, history_file = NULL,
-    settings_file = NULL, mouse = TRUE, confirm = FALSE, link_context = FALSE))
+    settings_file = NULL, mouse = TRUE, confirm = FALSE, link_context = FALSE, command_prefix = "/"))
   stopifnot("the REPL must restore its output modes and code page" =
               identical(snapshot(), before_repl) && !ns$term_output_state()$active)
   cat("WINDOWS_SESSION_RESTORE_OK\n")

@@ -1,4 +1,4 @@
-0.7.0.9005: 155 package files, USTAR source-format archive.
-Changed package files: DESCRIPTION, inst/doc/guide.md, tests/testthat/test-enhancement-imports.R.
-All R and native C sources byte-identical to 0.7.0.9004.
-R-generated Packaged metadata absent; rebuild with R CMD build.
+PASS: 159 source files match repository bytes. USTAR format; no PAX headers. Source ZIP wrapper matches tar.gz.
+All 56 production R and native files unchanged.
+Convenience archive: R CMD build remains required.
+SHA256: 970d1ce248624ed14781201d949e613c3cff28e488e66c130e84265280f81fec

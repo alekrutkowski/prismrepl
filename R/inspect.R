@@ -163,7 +163,8 @@ detach_packages <- function(packages) {
 #'
 #' Returns terminal-safe text for vectors, tables, matrices, lists, functions,
 #' environments, and other objects. Table previews contain at most `rows` rows
-#' and `columns` columns. Lists use a bounded structural summary. A custom
+#' and `columns` columns. Multidimensional arrays show a bounded first slice.
+#' Lists use a bounded structural summary. A custom
 #' object's explicit preview may invoke its `str`, `format`, or subset methods;
 #' passive workspace inventory does not. The result is text, with no graphics.
 #'
@@ -194,7 +195,16 @@ preview_object <- function(x, width = 80L, rows = 8L, depth = 2L,
   depth <- as.integer(min(depth, 10L))
   header <- paste0(paste(class(x), collapse = "/"), "  <", typeof(x), ">")
   lines <- tryCatch({
-    if (is.data.frame(x) || is.matrix(x)) {
+    if (!isS4(x) && (is.atomic(x) || is.list(x)) &&
+        length(attr(x, "dim", exact = TRUE)) > 2L && !inherits(x, "data.frame")) {
+      dims <- attr(x, "dim", exact = TRUE)
+      selection <- .explorer_preview_load(list(view = "preview", value = x,
+        limit = rows, offset = 0L, query = "", cache = new.env(parent = emptyenv())))
+      c(paste0(header, "  ", paste(dims, collapse = " x ")),
+        .explorer_array_heading(selection$spec),
+        .explorer_preview_table(selection, width, max_columns = columns),
+        "Use the object viewer to browse other slices.")
+    } else if (is.data.frame(x) || is.matrix(x)) {
       dims <- dim(x)
       nr <- min(rows, dims[[1L]])
       nc <- min(columns, dims[[2L]])

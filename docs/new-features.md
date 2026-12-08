@@ -1,5 +1,15 @@
 # New in the 0.7 development version
 
+## Numbered input and recall
+
+Prompts display a session-local number, for example `[12] r> x <- 41`.
+Enter `:recall 12` to stage the complete expression for editing. Multiline
+expressions share one number; continuation rows are aligned without a second
+number. `:history` uses the same IDs even after filtering or repeated commands.
+IDs are never reassigned during a session. The last `history_limit` submissions
+are recallable; older numbers expire. Blank and cancelled drafts do not advance
+the number. Arrow-key history and the saved history format are unchanged.
+
 ## Shared editing
 
 The REPL, `:edit` and `:open` share a bounded undo journal. Ctrl+Z reverses the
@@ -78,7 +88,29 @@ report the location of a recovery copy. Save is not an undoable filesystem actio
 Alias: `:im`. Literal paths are accepted, including Windows backslashes and
 unquoted spaces. Quote paths whose directory names contain a recognized file
 extension followed by whitespace, or when otherwise ambiguous. Separate quoted
-paths with spaces; pasted newlines also separate paths. File readers receive
+paths with spaces; pasted newlines also separate paths (including CRLF and
+blank lines). For example, copy these three lines to the clipboard:
+
+```text
+C:\Data with spaces\survey.xlsx
+"C:\Data\results.dta"
+/tmp/notes.txt
+```
+
+Type `:import` (or `:im`) and press Enter to open a paste-ready draft.
+Paste the paths with your terminal's paste shortcut or Alt+V, review them,
+and press Enter to import. With a slash command prefix, use `/im`.
+Opening this draft does not access the clipboard. If you want Prism to
+read the clipboard explicitly and stage all its text at once, use
+`:import clipboard` (or `:im c`). The former `:import --clipboard` spelling
+still works. Explicit reads run in a separate process with a
+two-second timeout; a failed read does not execute or insert anything.
+Alternatively, type `:import` followed by the paths in the same draft,
+using Ctrl+J to insert newlines. In basic console mode, enter path lines
+and finish with a blank line; enter `clipboard` or `c` instead to stage the
+clipboard immediately. Quoted arguments remain literal paths.
+The path list is parsed
+and preflighted as a batch; paths are not evaluated as R code. File readers receive
 literal strings, never shell commands or parsed path expressions. For the first
 example the generated expression is equivalent to:
 
@@ -114,8 +146,17 @@ some_file.xlsx[[1L]]
 some_file.xlsx[["Sheet 2"]]  # if this sheet exists
 ```
 
-Object names retain filename extensions and are made syntactically valid. Name
-collisions receive numeric suffixes rather than overwriting existing bindings.
+Object names preserve the exact basename, including the extension, spaces,
+punctuation, case and Unicode characters. Non-syntactic names are enclosed in
+backticks in the generated R code, e.g.:
+
+```r
+`2026 survey-data.csv` <- data.table::fread(file = "C:/Data/2026 survey-data.csv", data.table = TRUE)
+`2026 survey-data.csv`[1:5]
+```
+
+Name collisions still receive numeric suffixes (e.g. `2026 survey-data.csv.1`)
+rather than overwriting existing bindings.
 All paths and reader availability are checked before evaluation. The generated
 code is printed, then executed in the current workspace. Reader packages are
 optional, loaded only when explicitly importing, and never installed automatically.
@@ -166,8 +207,9 @@ Reader reference documentation: [openxlsx2](https://janmarvin.github.io/openxlsx
 
 ## Table exploration
 
-Open a data frame, data.table or matrix with `:view object`, then enter its
-Preview tab. Existing paging and structural browsing remain available.
+Open a data frame, data.table, matrix or array with `:view object`, then enter
+its Preview tab (matrices and arrays start there). Existing paging and structural
+browsing remain available.
 
 | Key | Action |
 | --- | --- |
@@ -191,6 +233,20 @@ rather than scanning the table after each character. Sorting uses base R's
 compiled radix ordering and retains its row-index result. Profiles are computed
 on demand and cached. Navigation formats only the current page; no table-wide
 formatted copy is retained.
+
+### Multidimensional array slices
+
+An array with three or more dimensions opens as a two-dimensional matrix of its
+first two dimensions, with a slice heading for all remaining dimensions. Press
+`,` / `.` to change position in the selected dimension, `d` / `D` to select the
+next / previous extra dimension, or `<` / `>` to jump to its first / last value.
+For example, assign `cube <- datasets::Titanic`, then use `:view cube` to
+browse Age and Survived independently.
+Rows, columns and slice coordinates use available dimension names and labels.
+Existing table operations apply within the current slice; settings carry over
+but caches are invalidated when changing slices. Only the visible cells are
+formatted. Ordinary list arrays also support the slice view, with short cell
+summaries and their original Children tab. See [the array viewer reference](data-and-files.md#multidimensional-arrays).
 
 ## Regression models
 

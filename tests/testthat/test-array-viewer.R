@@ -1,0 +1,292 @@
+# Use the native event representation: Shift+Tab is key="tab", modifiers="shift".
+# "backtab" is a viewer action, not a native key identifier.
+array_view_event <- function(state, text = "", key = "", modifiers = character()) {
+  cfg <- repl_config(theme = "midnight", color = FALSE, settings_file = NULL)
+  .explorer_apply(state, list(type = if (nzchar(text)) "text" else "key",
+    text = text, key = key, modifiers = modifiers), cfg)
+}
+array_view_node <- function(state) state$stack[[length(state$stack)]]
+array_view_page <- function(state) .explorer_preview_load(array_view_node(state))
+
+test_that("every 3D, 4D and 5D slice agrees with base R subscripting", {
+  for (dims in list(c(3L, 4L, 2L), c(3L, 4L, 2L, 3L), c(3L, 4L, 2L, 3L, 2L))) {
+    x <- array(seq_len(prod(dims)), dims)
+    before <- serialize(x, NULL)
+    spec <- .explorer_preview_spec(x)
+    expect_identical(spec$kind, "table")
+    expect_identical(spec$count, dims[[1L]])
+    expect_identical(spec$columns, dims[[2L]])
+    expect_identical(spec$raw, x)
+    combinations <- do.call(expand.grid, lapply(dims[-c(1L, 2L)], seq_len))
+    for (i in seq_len(nrow(combinations))) {
+      slice <- as.integer(unlist(combinations[i, ], use.names = FALSE))
+      selected <- .explorer_array_set_slice(spec, slice)
+      expect_identical(selected$array_slice, slice)
+      expect_identical(selected$raw, spec$raw)
+      for (j in seq_len(dims[[2L]])) {
+        reference <- do.call(`[`, c(list(x, seq_len(dims[[1L]]), j), as.list(slice), list(drop = TRUE)))
+        expect_identical(.table_scalar_column(selected, j), reference)
+        expect_identical(.explorer_preview_column(selected, j, c(3L, 1L)), as.character(reference[c(3L, 1L)]))
+      }
+    }
+    expect_identical(serialize(x, NULL), before)
+  }
+  expect_error(.explorer_preview_spec(array(1:8, c(2L, 2L, 2L)), 3L), "valid position")
+  expect_error(.explorer_preview_spec(array(1:8, c(2L, 2L, 2L)), c(1L, 1L)), "valid position")
+})
+
+test_that("array headings retain dimension names, labels and Unicode safely", {
+  x <- array(1:24, c(2L, 3L, 2L, 2L), dimnames = list(
+    country = c("Belgium", "Polska"), measure = c("GDP", "CPI", "jobs"),
+    year = c("2025", "2026"), scenario = c("caf\u00e9", "\u6771\u4eac")))
+  state <- .explorer_state(x, "cube", limit = 2L)
+  expect_identical(array_view_node(state)$view, "preview")
+  spec <- array_view_page(state)$spec
+  expect_identical(spec$names, c("GDP", "CPI", "jobs"))
+  expect_identical(.explorer_preview_labels(spec, 2:1), c("2: Polska", "1: Belgium"))
+  content <- .explorer_content(array_view_node(state), 100L)
+  expect_match(content$heading, "Slice: *d3 1/2 year (2025)", fixed = TRUE)
+  expect_match(content$heading, "d4 1/2 scenario (caf\u00e9)", fixed = TRUE)
+  expect_true(any(grepl("GDP", content$lines, fixed = TRUE)))
+  expect_true(any(grepl("Polska", content$lines, fixed = TRUE)))
+  state <- array_view_event(state, ".")
+  state <- array_view_event(state, "d")
+  state <- array_view_event(state, ">")
+  spec <- array_view_page(state)$spec
+  expect_identical(spec$array_slice, c(2L, 2L))
+  expect_match(.explorer_content(array_view_node(state), 100L)$heading,
+    "Slice: *d4 2/2 scenario (\u6771\u4eac)", fixed = TRUE)
+  expect_identical(.explorer_preview_column(spec, 3L, 1:2), c("23", "24"))
+  x <- array(1:2, c(1L, 1L, 2L), dimnames = list(NULL, NULL, c("bad\nname", NA_character_)))
+  expect_match(.explorer_array_heading(.explorer_preview_spec(x)), "bad\\nname", fixed = TRUE)
+  expect_false(grepl("\n", .explorer_array_heading(.explorer_preview_spec(x, 2L)), fixed = TRUE))
+})
+
+test_that("slice navigation is independent of row paging and column navigation", {
+  x <- array(1:72, c(3L, 4L, 3L, 2L))
+  state <- .explorer_state(x, "cube", limit = 2L)
+  state <- array_view_event(state, "]")
+  state <- array_view_event(state, "l")
+  expect_identical(array_view_page(state)$indices, 3L)
+  expect_equal(array_view_node(state)$column_offset, 1L)
+  state <- array_view_event(state, ",") # boundary, keep the page
+  expect_identical(array_view_page(state)$indices, 3L)
+  state <- array_view_event(state, ".")
+  expect_identical(array_view_page(state)$spec$array_slice, c(2L, 1L))
+  expect_identical(array_view_page(state)$indices, 1:2)
+  expect_equal(array_view_node(state)$column_offset, 1L)
+  state <- array_view_event(state, ">")
+  expect_identical(array_view_page(state)$spec$array_slice, c(3L, 1L))
+  state <- array_view_event(state, "d")
+  expect_equal(array_view_node(state)$array_axis, 2L)
+  state <- array_view_event(state, ".")
+  expect_identical(array_view_page(state)$spec$array_slice, c(3L, 2L))
+  state <- array_view_event(state, "D")
+  state <- array_view_event(state, "<")
+  expect_identical(array_view_page(state)$spec$array_slice, c(1L, 2L))
+  state <- array_view_event(state, "D") # wrap to dimension 4
+  expect_equal(array_view_node(state)$array_axis, 2L)
+  state <- array_view_event(state, key = "tab")
+  expect_identical(array_view_node(state)$view, "attributes")
+  state <- array_view_event(state, key = "tab", modifiers = "shift")
+  expect_identical(array_view_node(state)$view, "preview")
+  expect_identical(array_view_page(state)$spec$array_slice, c(1L, 2L))
+  expect_equal(array_view_node(state)$array_axis, 2L)
+  expect_length(state$stack, 1L)
+})
+
+test_that("changing slices invalidates sorted, filtered and profile caches", {
+  x <- array(c(3L, 1L, 2L, 10L, 20L, 30L, 6L, 8L, 7L, 40L, 50L, 60L), c(3L, 2L, 2L))
+  before <- serialize(x, NULL)
+  state <- .explorer_state(x, "cube")
+  state <- array_view_event(state, "f")
+  state <- array_view_event(state, ">1")
+  state <- array_view_event(state, key = "enter")
+  state <- array_view_event(state, "s")
+  expect_identical(array_view_page(state)$indices, c(3L, 1L))
+  state <- array_view_event(state, "m")
+  cache <- array_view_node(state)$cache
+  .explorer_content(array_view_node(state), 100L)
+  expect_identical(get("1", cache$profiles)$max, "3")
+  state <- array_view_event(state, ".")
+  expect_identical(array_view_page(state)$indices, c(1L, 3L, 2L))
+  expect_identical(array_view_node(state)$query, ">1")
+  expect_null(cache$profiles)
+  .explorer_content(array_view_node(state), 100L)
+  expect_identical(get("1", cache$profiles)$max, "8")
+  state <- array_view_event(state, ",")
+  expect_identical(array_view_page(state)$indices, c(3L, 1L))
+  .explorer_content(array_view_node(state), 100L)
+  expect_identical(get("1", cache$profiles)$max, "3")
+  expect_identical(serialize(x, NULL), before)
+})
+
+test_that("literal searches do not reuse candidate rows from another slice", {
+  x <- array(c("target", "ordinary", "other", "other", "ordinary", "target", "other", "other"), c(2L, 2L, 2L))
+  state <- .explorer_state(x, "cube")
+  state <- array_view_event(state, "/")
+  state <- array_view_event(state, "TAR")
+  state <- array_view_event(state, key = "enter")
+  expect_identical(array_view_page(state)$indices, 1L)
+  state <- array_view_event(state, ".")
+  expect_identical(array_view_page(state)$indices, 2L)
+  state <- array_view_event(state, "/")
+  state <- array_view_event(state, "target")
+  expect_identical(array_view_page(state)$indices, 2L)
+  state <- array_view_event(state, key = "escape")
+  expect_identical(array_view_page(state)$indices, 2L)
+  expect_identical(array_view_node(state)$query, "TAR")
+})
+
+test_that("zero extents, singleton arrays and one-dimensional dimnames are supported", {
+  cfg <- repl_config(theme = "midnight", color = FALSE, settings_file = NULL)
+  for (dims in list(c(0L, 2L, 3L), c(3L, 0L, 2L), c(3L, 2L, 0L), c(3L, 2L, 2L, 0L), c(1L, 1L, 1L))) {
+    x <- array(integer(prod(dims)), dims)
+    state <- .explorer_state(x, "cube")
+    expect_identical(array_view_page(state)$spec$kind, "table")
+    state <- array_view_event(state, ".")
+    if (any(dims[-c(1L, 2L)] == 0L)) {
+      expect_identical(array_view_page(state)$indices, integer())
+      expect_true(any(array_view_page(state)$spec$array_extra == 0L))
+      expect_match(state$status, "No slices", fixed = TRUE)
+    }
+    for (size in list(c(width = 100L, height = 20L), c(width = 25L, height = 8L), c(width = 4L, height = 3L))) {
+      frame <- .explorer_frame(state, cfg, size)
+      expect_length(frame, size[["height"]])
+      expect_true(all(vapply(frame, .screen_width, numeric(1L)) <= size[["width"]] - 1L))
+    }
+  }
+  x <- array(42L, 1L, dimnames = list("singleton"))
+  spec <- .explorer_preview_spec(x)
+  expect_identical(spec$kind, "vector")
+  expect_identical(spec$names, "singleton")
+  expect_true(any(grepl("singleton", .explorer_preview(x, 80L, 1L), fixed = TRUE)))
+})
+
+test_that("list arrays show safe cell summaries and retain structural children", {
+  x <- array(list(1L, "alpha", list(a = 2L), NULL, 5L, "beta", new.env(), TRUE), c(2L, 2L, 2L))
+  state <- .explorer_state(x, "list array")
+  expect_identical(array_view_node(state)$view, "preview")
+  spec <- array_view_page(state)$spec
+  expect_identical(.explorer_preview_column(spec, 1L, 1:2), c("1", '"alpha"'))
+  expect_null(.table_scalar_column(spec, 1L))
+  state <- array_view_event(state, "s")
+  expect_match(state$status, "cannot be sorted", fixed = TRUE)
+  state <- array_view_event(state, ".")
+  expect_identical(.explorer_preview_column(array_view_page(state)$spec, 1L, 1:2), c("5", '"beta"'))
+  expect_match(.explorer_preview_column(array_view_page(state)$spec, 2L, 1L), "environment", fixed = TRUE)
+  state <- array_view_event(state, key = "tab", modifiers = "shift")
+  expect_identical(array_view_node(state)$view, "children")
+  loaded <- .explorer_load(array_view_node(state))
+  expect_equal(loaded$matched, 8L)
+  expect_equal(loaded$indices, seq_along(x))
+  expect_identical(loaded$data$name, paste0("[[", seq_along(x), "]]"))
+  expect_identical(.explorer_child(loaded$descriptor, 4L)$value, NULL)
+  expect_true(.explorer_child(loaded$descriptor, 4L)$ok)
+  expect_identical(.explorer_child(loaded$descriptor, 7L)$value, x[[7L]])
+  # Drill into the third cell, then return to the same array and slice.
+  state <- array_view_event(state, key = "down")
+  state <- array_view_event(state, key = "down")
+  state <- array_view_event(state, key = "enter")
+  expect_length(state$stack, 2L)
+  expect_identical(array_view_node(state)$value, list(a = 2L))
+  state <- array_view_event(state, key = "left")
+  expect_length(state$stack, 1L)
+  expect_identical(array_view_node(state)$view, "children")
+  state <- array_view_event(state, key = "tab")
+  expect_identical(array_view_node(state)$view, "preview")
+  expect_identical(array_view_page(state)$spec$array_slice, 2L)
+  expect_identical(.explorer_preview_column(array_view_page(state)$spec, 1L, 1:2), c("5", '"beta"'))
+})
+
+test_that("array previews avoid custom methods and retain known atomic labels", {
+  cls <- "prismrepl_array_guard"
+  methods <- paste0(c("[", "[[", "print", "format", "dim", "length", "names", "str"), ".", cls)
+  invisible(lapply(methods, assign, value = function(...) stop("custom method called"), envir = .GlobalEnv))
+  withr::defer(rm(list = methods, envir = .GlobalEnv))
+  x <- structure(array(1:8, c(2L, 2L, 2L)), class = c(cls, "array"))
+  state <- .explorer_state(x, "guard")
+  state <- array_view_event(state, ".")
+  expect_identical(.explorer_preview_column(array_view_page(state)$spec, 2L, 1:2), c("7", "8"))
+  x <- structure(c(1L, 2L, 2L, NA_integer_), dim = c(2L, 1L, 2L), class = "factor", levels = c("low", "high"))
+  spec <- .explorer_preview_spec(x, 2L)
+  expect_identical(.explorer_preview_column(spec, 1L, 1:2), c('"high"', "NA"))
+  expect_identical(.table_column_matches(spec, 1L, "high"), 1L)
+  expect_identical(.table_column_matches(spec, 1L, ">1"), integer())
+  expect_identical(.table_column_summary(spec, 1L)$type, "factor")
+  x <- structure(0:3, dim = c(2L, 1L, 2L), class = "Date")
+  spec <- .explorer_preview_spec(x, 2L)
+  expect_identical(.explorer_preview_column(spec, 1L, 1:2), c("1970-01-03", "1970-01-04"))
+})
+
+test_that("large arrays format only bounded pages and keep first-slice plain previews", {
+  x <- array(seq_len(1000000L), c(1000L, 10L, 100L))
+  state <- .explorer_state(x, "cube", limit = 5L)
+  state <- array_view_event(state, ">")
+  page <- array_view_page(state)
+  expect_identical(page$indices, 1:5)
+  expect_equal(page$spec$base_offset, 990000)
+  expect_identical(.explorer_preview_column(page$spec, 2L, page$indices), as.character(991001:991005))
+  expect_identical(page$spec$raw, x)
+  expect_true(length(.explorer_content(array_view_node(state), 100L)$lines) <= 5L * 4L + 12L)
+  plain <- preview_object(x, width = 100L, rows = 2L, columns = 1L)
+  expect_true(any(grepl("1000 x 10 x 100", plain, fixed = TRUE)))
+  expect_true(any(grepl("Slice: *d3 1/100", plain, fixed = TRUE)))
+  expect_true(any(grepl("columns 1-1 of 10", plain, fixed = TRUE)))
+  expect_false(any(grepl("991001", plain, fixed = TRUE)))
+  expect_true(length(plain) <= 2L * 4L + 12L)
+})
+
+test_that("large array filters are deferred and slice changes use only current rows", {
+  n <- 125001L
+  x <- array(c(seq_len(n), integer(n), seq_len(n) + n, integer(n)), c(n, 2L, 2L))
+  state <- .explorer_state(x, "large array", limit = 5L)
+  state <- array_view_event(state, "f")
+  expect_true(state$deferred)
+  state <- array_view_event(state, ">125000")
+  expect_identical(array_view_node(state)$query, "")
+  expect_identical(array_view_page(state)$indices, 1:5)
+  expect_null(array_view_node(state)$cache$preview_matches)
+  state <- array_view_event(state, key = "enter")
+  expect_identical(array_view_page(state)$indices, n)
+  state <- array_view_event(state, ".")
+  expect_identical(array_view_page(state)$indices, 1:5)
+  expect_equal(array_view_page(state)$matched, n)
+  state <- array_view_event(state, "f")
+  state <- array_view_event(state, ">999999")
+  expect_true(state$deferred)
+  state <- array_view_event(state, key = "escape")
+  expect_identical(array_view_node(state)$query, ">125000")
+  expect_equal(array_view_page(state)$matched, n)
+})
+
+test_that("contingency tables use their full dimensional structure", {
+  x <- datasets::Titanic
+  spec <- .explorer_preview_spec(x, c(2L, 2L))
+  expect_identical(spec$kind, "table")
+  expect_identical(spec$names, dimnames(x)[[2L]])
+  expect_identical(spec$row_names, dimnames(x)[[1L]])
+  expect_equal(unname(.table_scalar_column(spec, 2L)), unname(x[, 2L, 2L, 2L]))
+  expect_match(.explorer_array_heading(spec), "Age (Adult)", fixed = TRUE)
+  expect_match(.explorer_array_heading(spec), "Survived (Yes)", fixed = TRUE)
+})
+
+test_that("ordinary array redraws format only visible cells and reuse cached text", {
+  state <- .explorer_state(array(seq_len(1000000L), c(1000L, 10L, 100L)), "cube", limit = 5L)
+  original <- .explorer_preview_atom
+  sizes <- integer()
+  local_mocked_bindings(.explorer_preview_atom = function(x, template = NULL) {
+    sizes <<- c(sizes, length(x))
+    original(x, template)
+  })
+  first <- .explorer_content(array_view_node(state), 100L)
+  expect_true(length(sizes) >= 1L && length(sizes) <= 8L)
+  expect_true(all(sizes <= 5L))
+  sizes <- integer()
+  expect_identical(.explorer_content(array_view_node(state), 100L), first)
+  expect_length(sizes, 0L)
+  state <- array_view_event(state, ".")
+  .explorer_content(array_view_node(state), 100L)
+  expect_true(length(sizes) >= 1L && length(sizes) <= 8L)
+  expect_true(all(sizes <= 5L))
+})

@@ -5,7 +5,10 @@
 #' @noRd
 .table_scalar_column <- function(spec, column) {
   if (spec$kind != "table" || column < 1L || column > spec$columns) return(NULL)
-  if (!spec$dataframe) return(spec$raw[(column - 1L) * spec$count + seq_len(spec$count)])
+  if (!spec$dataframe) {
+    if (!is.atomic(spec$raw)) return(NULL)
+    return(spec$raw[spec$base_offset + as.double(column - 1L) * spec$count + seq_len(spec$count)])
+  }
   value <- spec$values[[column]]
   if (isS4(value) || !is.atomic(value) || length(value) != spec$count ||
       !is.null(attr(value, "dim", exact = TRUE)) || "integer64" %in% spec$classes[[column]]) return(NULL)
@@ -45,7 +48,8 @@
     if (query == "!is.na") return(which(!is.na(value)))
     predicate <- regmatches(query, regexec("^\\s*(>=|<=|==|!=|>|<)\\s*([+-]?(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?)\\s*$", query, perl = TRUE))[[1L]]
     if (length(predicate) && typeof(value) %in% c("integer", "double") &&
-        (!spec$dataframe || !"factor" %in% spec$classes[[column]])) {
+        (if (spec$dataframe) !"factor" %in% spec$classes[[column]] else
+          !identical(spec$templates$class, "factor"))) {
       number <- as.numeric(predicate[[3L]])
       matched <- switch(predicate[[2L]], `>=` = value >= number, `<=` = value <= number,
         `==` = value == number, `!=` = value != number, `>` = value > number, `<` = value < number)
@@ -72,7 +76,8 @@
   value <- .table_scalar_column(spec, column)
   label <- if (is.null(spec$names)) paste0("V", column) else spec$names[[column]]
   if (is.na(label)) label <- "<NA>"
-  cls <- if (spec$dataframe) spec$classes[[column]] else typeof(spec$raw)
+  cls <- if (spec$dataframe) spec$classes[[column]] else if (!is.null(spec$templates))
+    spec$templates$class else typeof(spec$raw)
   if (!length(cls)) cls <- typeof(spec$values[[column]])
   missing <- if (is.null(value)) NA_integer_ else sum(is.na(value))
   numeric <- !is.null(value) && typeof(value) %in% c("integer", "double") &&
@@ -103,7 +108,8 @@
       assign(key, .table_column_summary(spec, column), node$cache$profiles)
     get(key, node$cache$profiles, inherits = FALSE)
   }))
-  c(.table_format(data, width)$lines, paste0("All rows; columns ", first, "-", max(columns), " of ", spec$columns,
+  c(.table_format(data, width)$lines, paste0(if (length(spec$array_extra)) "All rows in this slice; columns " else "All rows; columns ",
+    first, "-", max(columns), " of ", spec$columns,
     ". h/l browse; m returns to data."))
 }
 
@@ -113,10 +119,6 @@
 #' @noRd
 .table_defer_filter <- function(node) {
   if (node$view != "preview") return(FALSE)
-  spec <- node$cache$preview_spec
-  if (is.null(spec)) {
-    spec <- .explorer_preview_spec(node$value)
-    node$cache$preview_spec <- spec
-  }
+  spec <- .explorer_preview_cached(node)
   spec$count * as.double(spec$columns) > 250000
 }

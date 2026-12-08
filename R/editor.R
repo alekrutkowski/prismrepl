@@ -551,6 +551,31 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
   action <- .key_action(event, config)
   state$help_request <- NULL
   state$signature <- NULL
+  if (identical(action, "paste_clipboard")) {
+    clip <- .clipboard_read(if (is.null(config$max_paste)) 100000L else config$max_paste)
+    if (!clip$ok) { state$overlay <- clip$reason; return(state) }
+    event <- list(type = "paste", key = "", text = clip$text, modifiers = character(), truncated = FALSE)
+    action <- ""
+  }
+  # Never insert a prefix of a paste. It might still be syntactically valid R.
+  if (identical(event$type, "paste") && isTRUE(event$truncated)) {
+    state$overlay <- "Paste rejected in full: exceeds the terminal paste limit. Increase max_paste."
+    return(state)
+  }
+  if (identical(action, "clear_buffer")) {
+    # Clear the real draft, not an ephemeral reverse-history search result.
+    if (!is.null(state$search)) {
+      original <- state$search$original
+      state <- .editor_replace(state, 0L, length(state$chars), original$text)
+      state[names(original$meta)] <- original$meta
+      state$search <- NULL
+    }
+    state <- .editor_replace(state, 0L, length(state$chars), "")
+    state$history_index <- length(history) + 1L
+    state$draft <- ""
+    state$overlay <- character()
+    return(state)
+  }
   if (identical(event$type, "eof")) state$action <- "eof" else if
     (identical(action, "cancel")) state$action <- "cancel" else if (!is.null(state$search))
       return(.editor_search(state, event, history, config)) else if
@@ -561,8 +586,7 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
       } else {
         state <- if (identical(event$type, "text")) .editor_type(state, text, config) else
           .editor_replace_checked(state, config, text = text)
-        if (!isTRUE(state$limit_rejected)) state$overlay <- if (isTRUE(event$truncated))
-          "Paste was truncated by the terminal input limit. Review it before Enter." else character()
+        if (!isTRUE(state$limit_rejected)) state$overlay <- character()
       }
     } else if (action %in% c("complete", "complete_previous")) {
       return(.editor_complete(state, envir, identical(action, "complete_previous"), config))
@@ -754,9 +778,10 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
   if (last < length(starts) && length(extra)) extra[[1L]] <- .editor_slice(
     .editor_graphemes(paste0("v More input below. ", extra[[1L]])), max(1L, width - 1L))$text
   footer <- if (footer_rows) .footer_hints(stats::setNames(
-    c("run", "newline", "complete", "function help", "shortcuts", "commands"),
+    c("run", "newline", "complete", "clear input", "function help", "shortcuts", "commands"),
     c(.editor_key_label(config, "submit", "Enter"), .editor_key_label(config, "newline", "Ctrl+J"),
-      .editor_key_label(config, "complete", "Tab"), .editor_key_label(config, "function_help", "F1"),
+      .editor_key_label(config, "complete", "Tab"), .editor_key_label(config, "clear_buffer", "Alt+U"),
+      .editor_key_label(config, "function_help", "F1"),
       .editor_key_label(config, "help", "F2"), .command_text(":help", .command_prefix(config)))),
     config, max(1L, width - 1L)) else character()
   result <- list(lines = c(vapply(rendered, `[[`, character(1), "text"), extra, footer),
@@ -827,22 +852,32 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
       groups <- lapply(wrapped, function(line) {
         from <- starts[[line]]
         end <- ends[[line]]
+        first_room <- available[[line]]
+        next_room <- max(1L, width - prefix_widths[[3L]] - 1L)
+        # Ordinary ASCII code without tabs has one cell per grapheme. Compute
+        # all wrap boundaries at once, even for an exceptionally long line.
+        if (ascii && logical_widths[[line]] == end - from) {
+          froms <- c(from, seq.int(from + first_room, end - 1L, by = next_room))
+          return(list(from = froms, to = c(froms[-1L], end)))
+        }
         positions <- cell_positions[seq.int(from + 1L, end + 1L)] - cell_positions[[from + 1L]]
-        froms <- tos <- integer()
+        # At most one visual row per grapheme; allocate once. The cumulative
+        # positions are already monotone and contain no missing values.
+        froms <- tos <- integer(end - from)
         part <- 1L
         repeat {
-          prefix <- if (part > 1L) 3L else prefix_index[[line]]
-          room <- max(1L, width - prefix_widths[[prefix]] - 1L)
+          room <- if (part == 1L) first_room else next_room
           relative <- from - starts[[line]]
-          to <- min(end, starts[[line]] + findInterval(positions[[relative + 1L]] + room, positions) - 1L)
+          to <- min(end, starts[[line]] + findInterval(positions[[relative + 1L]] + room,
+            positions, checkSorted = FALSE, checkNA = FALSE) - 1L)
           if (to <= from && from < end) to <- from + 1L
-          froms <- c(froms, from)
-          tos <- c(tos, to)
+          froms[[part]] <- from
+          tos[[part]] <- to
           if (to >= end) break
           from <- to
           part <- part + 1L
         }
-        list(from = froms, to = tos)
+        list(from = froms[seq_len(part)], to = tos[seq_len(part)])
       })
       if (length(wrapped)) counts[wrapped] <- vapply(groups, function(x) length(x$from), integer(1))
       logical <- rep.int(seq_along(starts), counts)
@@ -1036,8 +1071,26 @@ complete_r <- function(text, cursor = nchar(text, type = "chars"),
     wanted <- length(geometry$starts) + min(3L, length(state$overlay))
     layout <- .screen_layout(config$screen, config, size[["width"]], size[["height"]], wanted)
     result <- .editor_wrapped_frame(state, geometry, layout$content_width, layout$editor_height, config)
-  } else result <- .editor_frame(state, size[["width"]], size[["height"]],
-                                 prompt, continuation, status, config)
+  } else {
+    width <- as.integer(size[["width"]])
+    height <- as.integer(size[["height"]])
+    # Keep the existing fast path for short single-line drafts. The byte
+    # count bounds display cells for printable UTF-8 except expanded tabs.
+    short <- state$line_count == 1L && state$bytes <= max(0L, width - .screen_width(prompt) - 2L) &&
+      !any(state$chars == "\t")
+    if (short) result <- .editor_frame(state, width, height, prompt, continuation, status, config) else {
+      footer_rows <- as.integer(height >= 4L)
+      state$overlay <- c(status, state$overlay)
+      geometry <- .editor_wrap_geometry(state, width, prompt, continuation, config)
+      result <- .editor_wrapped_frame(state, geometry, width,
+        max(1L, height - 2L - footer_rows), config)
+      if (footer_rows) result$lines <- c(result$lines, .footer_hints(stats::setNames(
+        c("run", "newline", "clear input", "shortcuts"),
+        c(.editor_key_label(config, "submit", "Enter"), .editor_key_label(config, "newline", "Ctrl+J"),
+          .editor_key_label(config, "clear_buffer", "Alt+U"), .editor_key_label(config, "help", "F2"))),
+        config, max(1L, width - 1L)))
+    }
+  }
   stopifnot("display frame must have lines" = is.list(result) && length(result$lines) >= 1L)
   result
 }
@@ -1084,7 +1137,7 @@ read_expression <- function(prompt = "r> ", continuation = "+  ", history = char
   if (is.null(config$key_lookup)) config$key_lookup <- .key_lookup(
     if (is.null(config$keybindings)) .default_keybindings() else config$keybindings)
   full <- is.environment(config$screen) && isTRUE(config$screen$active)
-  handle <- term_open(mouse = full && isTRUE(config$mouse))
+  handle <- term_open(mouse = full && isTRUE(config$mouse), max_paste = if (is.null(config$max_paste)) 100000L else config$max_paste)
   if (is.null(handle)) stop("The enhanced editor requires an interactive terminal.", call. = FALSE)
   on.exit(term_close(handle), add = TRUE)
   state <- .editor_state(history = history)
@@ -1158,7 +1211,7 @@ read_expression <- function(prompt = "r> ", continuation = "+  ", history = char
         from = 0L, to = length(state$chars), text = staged) else
         .editor_mouse(state, event, frame, config$screen$last_frame$layout)
       editing_event <- TRUE
-    } else if (full && is.null(state$search) && action %in% c("up", "down")) {
+    } else if (is.list(frame$geometry) && is.null(state$search) && action %in% c("up", "down")) {
       state <- .editor_visual_move(state, frame, if (identical(action, "up")) -1L else 1L, history, config)
       editing_event <- TRUE
     } else {

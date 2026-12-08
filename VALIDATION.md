@@ -1,3 +1,259 @@
+# Validation of prismrepl 0.7.0.9012
+
+The supplied Windows and Ubuntu R 4.6.2 checks of the genuinely built
+0.7.0.9011 package passed all checks except testthat (three failures on each
+platform) and the expected CRAN incoming-feasibility NOTE. Windows reported
+7,723 passing assertions and Ubuntu 7,734. The visible final error in both
+logs was test-array-viewer.R:178:3, attempting to load structural children
+while the node still selected Preview. The complete failure output was not
+provided.
+
+Static inspection identified two incorrect synthetic Shift+Tab events in
+that file. They sent key="backtab", modifiers=character(), even though
+both native terminal implementations deliver key="tab", modifiers="shift".
+The configured key lookup maps this real chord to complete_previous, which
+.viewer_action maps to the internal backtab action. The artificial key never
+switches views. This accounts plausibly for one error in the slice round-trip
+case and the failure plus error in the list-array case, but the other two
+reported failures cannot be independently confirmed from the truncated logs.
+
+Both tests now send the real event. Their original assertions are retained;
+additional assertions check the active view, original child indices, NULL
+and environment cells, nested list drill-down and the preserved array slice
+when returning to Preview. A separate viewer-records test checks the actual
+Shift+Tab chord, ordinary Tab and a remapped backward-view shortcut. The POSIX
+PTY probe now exercises the native CSI Z sequence and list-array drill-down.
+Production R and C sources and all dependencies are byte-for-byte unchanged
+from 0.7.0.9011, so the change does not add runtime work.
+
+Actually completed for this revision: native parser test, all 10 source archive
+fixture tests, 11 release manifest tests and five PTY readiness fixture tests;
+syntax parsing of all 24 Python tools. The updated R regression suite, live
+PTY/ConPTY probes and R CMD check have not been executed for 0.7.0.9012.
+If any assertions still fail, retain the full tests/testthat.Rout.fail file.
+The convenience source-format archive uses USTAR with no fabricated Packaged
+field; rebuild with R before a CRAN check, as in previous versions.
+
+---
+
+# Validation of prismrepl 0.7.0.9011
+
+Multidimensional ordinary arrays and contingency tables open in Preview as a
+matrix of dimensions 1 and 2. Extra dimensions are selected with d/D and their
+positions changed with comma/period or jumped to the endpoints with </>.
+Dimension names and available labels remain visible. List arrays use safe
+cell summaries and retain Children; one-dimensional arrays use their
+available dimnames and the existing vector view. Empty dimensions are handled
+explicitly. Basic console views and automatic bounded previews show the first
+slice. The original arrays remain unchanged.
+
+The cached descriptor retains the ordinary underlying storage and updates only
+the slice offset. Normal page rendering reads selected cells directly; it does
+not deliberately extract a whole plane, flatten the array, or build every slice.
+Sorting, filtering and column-profile results are scoped to one slice and
+invalidated when the slice changes; the user's settings carry across slices.
+Large filter searches retain the existing deferred editing behavior. No editor,
+terminal-native code or dependency changes. The first unclassing of an explicitly
+classed array and R's own storage representation can still incur allocations.
+
+Twelve new testthat cases cover all slices of 3D/4D/5D fixtures against base
+subscripts, Unicode and dimension labels, independent axis/row/column navigation,
+zero extents, singleton arrays, list arrays, known display classes, passive
+custom classes, sorting and filtering, cache invalidation, deferred large
+filters, contingency tables, bounded rendering and cached redraws. The former
+flat-array filter assertion now checks first- and last-slice behavior. POSIX
+PTY and Windows ConPTY probes exercise actual four-dimensional array navigation.
+A new tools/benchmark-arrays.R compares cached and uncached matrix/data-frame/
+array previews and measures slice changes; the old flattened array preview and
+the new table preview are different uncached workloads.
+
+Actually completed: native parser test, 10 source archive fixture tests,
+11 release manifest tests and five PTY readiness fixture tests. An independent
+Python calculation of 15,000 coordinates across ranks 3 through 7 agreed with
+NumPy's column-major indexing; this validates the offset formula, not execution
+of the R implementation. Updated Python probes pass syntax parsing. The R
+regression suite, full R CMD check, live terminal integration tests and measured
+performance comparisons remain pending. The convenience source archive uses
+USTAR with no fabricated Packaged field; run R CMD build before checking.
+
+---
+
+# Validation of prismrepl 0.7.0.9010
+
+The built-in import and install commands now recognize standalone unquoted
+subcommands: `:import clipboard` / `:im c` and `:install refresh` / `:i r`.
+The previous double-hyphen forms remain accepted and complete when explicitly
+typed. The same canonical names and abbreviations work with all six supported
+prefixes. Command completion and help prefer the new spelling; quoted arguments,
+ordinary package lists, archive paths and shell arguments remain literal. Bare
+import is still paste-ready and never reads the clipboard. Basic mode recognizes
+all three clipboard spellings as its first path line without waiting for a
+terminating blank line. The existing two-second timeout and subprocess cleanup
+are unchanged.
+
+Five new testthat cases cover exact subcommand recognition, mocked clipboard
+staging, mocked package-index refresh and installation dispatch, completion
+(including empty CRAN indexes and package-name collisions), and command-reference
+labels for all prefixes. Existing basic-console and timeout tests now exercise
+all clipboard spellings. No new dependencies, native changes or additional work
+in the ordinary editor keystroke or render paths. Subcommand matching runs only
+on command dispatch, explicit Tab completion and basic import path entry.
+
+Actually completed: native parser test, 10 source archive fixture tests,
+11 release manifest tests and five PTY readiness fixture tests. New R tests,
+full R CMD check and live terminal tests remain pending. The convenience source
+archive uses USTAR, and all package files are compared against the repository.
+As before, use R CMD build before checking; no Packaged field is fabricated.
+
+---
+
+# Validation of prismrepl 0.7.0.9009
+
+The user's Windows R 4.6.2 `R CMD check --as-cran` of a genuinely built
+0.7.0.9008 archive passed the full testthat suite, examples, compiled-code
+checks and both manuals, with zero errors and zero warnings. Its two NOTEs
+were CRAN incoming feasibility (new submission and development version)
+and one leftover `Rscript...` temporary file. The latter is consistent
+with the real clipboard timeout test, which deliberately kills Rscript -e.
+Windows R creates a temporary input file for -e and removes it during normal
+R shutdown; a killed process cannot perform that cleanup.
+
+Clipboard readers now run with a private temporary directory, supplied to
+the subprocess through TMPDIR, TMP and TEMP. The parent removes that owned
+directory on exit, including on timeout or a launch error. The parent
+process environment and unrelated files are untouched. The two-second
+process timeout and process-tree cleanup are preserved. No dependencies or
+compiled code changed; ordinary editing and bracketed paste do not use this
+path. There is only a directory creation and cleanup cost on explicit
+clipboard reads.
+
+The real timeout regression still uses Rscript -e to exercise the Windows
+failure mechanism and now checks that the child's scratch directory is
+removed. A new deterministic test covers successful, failed, timed-out and
+failed-to-start processes, nested leftover files, literal arguments, output
+preservation and environment isolation. The exact detritus NOTE has not
+been reproduced independently; the updated R tests and full Windows check
+remain to be executed. Source archives remain convenience archives requiring
+R CMD build before checking. No synthetic Packaged field is inserted.
+
+---
+
+# Validation of prismrepl 0.7.0.9008
+
+## Bare import and clipboard responsiveness
+
+A bare import command previously called `.stage_clipboard()` synchronously
+before restoring the editor. On Windows, the native GetClipboardData call
+can request delayed rendering from another application. The reported first
+`/im` hang is consistent with that code path, but the original live failure
+has not been reproduced. A bare command now stages an import draft with the
+preferred prefix and never consults the clipboard. Basic mode collects
+literal path lines until a blank line and rejects a batch exceeding its
+configured limits without evaluating a partial batch. Explicit clipboard
+staging remains available via `:import --clipboard`. The Windows Unicode
+clipboard reader runs in an isolated Rscript process; other read providers
+use the existing processx dependency. Both use a two-second process timeout.
+The existing native writer is unchanged. Normal keystroke processing and
+terminal bracketed paste do not launch a helper.
+
+## Exact imported names
+
+Import plans now use literal basenames, including spaces, punctuation,
+Unicode, case and filename extensions. R's deparser quotes non-syntactic
+symbols with backticks. Numeric suffixes remain the collision-protection
+mechanism. The same change applies to every registered import format.
+Existing Excel list-of-data.tables semantics are unchanged.
+
+## Verification
+
+Eight additional R testthat cases cover literal basename and deparse/parse
+round trips, real imports, duplicate names, bare imports for all prefixes,
+failed clipboard reads, basic-mode path collection and limits, a deliberately
+stalled subprocess, worker reply validation and temporary-file cleanup, and
+literal helper arguments with invalid or oversized bytes. Existing import
+assertions now use exact filename bindings. POSIX basic, inline and fullscreen
+probes and the Windows ConPTY probe exercise /im as the first command and
+check the real imported values. Documentation and the installed guide are
+updated. No new dependencies or native code changes.
+
+Actually completed: native parser test, ten source-archive fixture tests,
+eleven release-manifest tests, five prompt-readiness fixture tests, syntax
+parsing of all 24 Python tools, and archive integrity/file-content comparison.
+The new R tests, live terminal integration tests, full R CMD check and
+comparative performance measurements are pending. Explicit Windows clipboard
+reads may have additional process-startup latency; ordinary editing and
+bracketed paste do not incur that cost. The convenience source archive uses
+USTAR and contains 157 files; no R-generated Packaged metadata is fabricated.
+Use R CMD build on the extracted repository before checking.
+
+---
+
+# Validation of prismrepl 0.7.0.9007
+
+The main console in fullscreen, inline and basic mode now shows `[N] r>`
+with aligned continuation prompts. The numbered recall ledger records every
+nonempty submission (including duplicate expressions) in chronological order,
+retaining the latest history_limit submissions. IDs are stable during a
+session, even when older entries expire. Recall resolves the ledger as it
+existed before recording the recall command itself, so the oldest retained
+entry can still be recalled at the retention boundary. Navigation and saved
+history remain deduplicated and their existing format is unchanged.
+
+Numbered prompt strings are computed once per draft, not per keystroke. The
+additional bounded character-vector bookkeeping occurs once per submission.
+No native code or package dependencies changed. Five additional testthat cases
+cover duplicate submissions, eviction, Unicode/multiline history, filtering,
+invalid IDs, recall without execution, and prompt alignment/cursor positioning.
+The existing transcript recoloring test now also checks retained numbered
+prefixes. POSIX basic, inline and fullscreen probes and the Windows ConPTY
+probe verify numbering and recall. Three other POSIX probes and readiness
+fixtures require the new exact numbered prompt. Blank and cancelled drafts do
+not consume a number; cancellation in inline/basic mode is explicitly marked.
+
+Actually completed: native parser test, ten source-archive fixture tests,
+eleven release-manifest tests, five prompt-readiness tests, syntax parsing of
+all 24 Python tools, and archive integrity/file-content comparison. The new
+R testthat cases, full R CMD check, live terminal integration probes and
+comparative performance measurements are pending. This convenience source
+archive uses USTAR and the previous 156-file inventory; R-generated Packaged
+metadata is intentionally not fabricated. Build using R CMD build before a
+CRAN check, or use tools/build-prismrepl-source.R.
+
+---
+
+# Validation of prismrepl 0.7.0.9006
+
+Long single logical lines now wrap in both native editor layouts. The short
+inline path retains the existing compact renderer. ASCII wrap geometry is
+vectorized, Unicode row boundaries are preallocated, and the native paste
+buffer grows only on demand. A paste exceeding the configured capacity is
+fully drained and rejected, never evaluated as a truncated prefix. The
+ordinary basic-mode host reader is unchanged; explicit clipboard staging
+bypasses it. Clipboard reads are still subject to the 8 MiB safety cap and
+availability of a supported system clipboard provider.
+
+New features: multiline import (including clipboard staging via an empty
+import command), `:paste`, undoable whole-draft clearing, and horizontally
+pannable full names in the structural explorer. No new dependencies.
+
+Six additional testthat cases exercise long ASCII and Unicode expressions,
+actual evaluation, full rejection of oversized pastes, clear and undo/redo,
+clipboard staging, all command prefixes, multiline real-file imports and
+full-name explorer navigation. POSIX native tests now send a paste exceeding
+1 MiB and an oversized paste followed by another key. The Windows ConPTY
+probe includes evaluation of a 12,000-character string and clearing a
+multiline draft. The benchmark includes the actual inline renderer and
+long-line geometry. These new R and live terminal tests and comparative
+performance measurements remain pending.
+
+The native key parser and all 25 Python checker/readiness fixture tests
+passed. Python scripts were syntax checked. The convenience source archive
+uses USTAR, follows the previous package file inventory with the added test,
+and lacks R-generated Packaged metadata. Build with R CMD build before a
+CRAN check; tools/build-prismrepl-source.R is included in the repository.
+
+---
+
 # Validation of prismrepl 0.7.0.9005
 
 ## Evidence from the user's 0.7.0.9004 checks

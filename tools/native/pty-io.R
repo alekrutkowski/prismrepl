@@ -15,7 +15,7 @@ run_native_io <- function() {
   output <- native$term_output_open()
   on.exit(native$term_reset(output = TRUE), add = TRUE)
   stopifnot("native output must open" = !is.null(output))
-  input <- native$term_open(mouse = TRUE)
+  input <- native$term_open(mouse = TRUE, max_paste = 1100000L)
   stopifnot("native input must open" = !is.null(input))
 
   frame <- paste0("\033[1;1H", "NATIVE_FRAME_\u03b1\U0001f642")
@@ -30,7 +30,7 @@ run_native_io <- function() {
   native$term_write("\033[3;1HNATIVE_SYNCHRONIZED", synchronize = TRUE, cursor = "#D4E5F6")
 
   next_event <- function() {
-    deadline <- proc.time()[["elapsed"]] + 5
+    deadline <- proc.time()[["elapsed"]] + 15
     repeat {
       event <- native$term_read(input, 50L)
       if (!event$type %in% c("timeout", "resize")) return(event)
@@ -65,6 +65,18 @@ run_native_io <- function() {
   stopifnot("bracketed paste preserves literal Unicode and line feeds" =
               identical(paste$type, "paste") &&
               identical(paste$text, "\u03b1 <- 1\n\u03b1 + 1\n"))
+  native$term_write("\033[4;1HREADY_LONG_PASTE")
+  long <- next_event()
+  stopifnot("paste can exceed the old one MiB allocation" =
+    identical(long$type, "paste") && !long$truncated &&
+    identical(long$text, paste0(strrep("a", 1048576L), "TAIL")))
+  native$term_write("\033[4;1HREADY_OVERSIZED_PASTE")
+  over <- next_event()
+  stopifnot("oversized paste is discarded in full" =
+    identical(over$type, "paste") && over$truncated && identical(over$text, ""))
+  after_over <- next_event()
+  stopifnot("input after the discarded paste remains available" =
+    identical(after_over$type, "text") && identical(after_over$text, "z"))
   native$term_close(input)
   native$term_write("\033[5;1HNATIVE_INPUT_CLOSE_CURSOR", cursor = "#D4E5F6")
   native$term_write("\033[6;1HNATIVE_CURSOR_RESET", cursor = "")

@@ -1,0 +1,2 @@
+PASS: 15000 independent column-major coordinate calculations across ranks 3-7.
+The check verifies the offset formula in Python; R execution remains pending.

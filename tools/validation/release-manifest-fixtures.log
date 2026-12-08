@@ -11,6 +11,6 @@ test_unexpected_files_and_subdirectories_fail (__main__.ReleaseManifestTests.tes
 test_wrong_checkout_tag_or_sha_fails (__main__.ReleaseManifestTests.test_wrong_checkout_tag_or_sha_fails) ... ok
 
 ----------------------------------------------------------------------
-Ran 11 tests in 0.042s
+Ran 11 tests in 0.035s
 
 OK

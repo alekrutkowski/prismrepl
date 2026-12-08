@@ -194,10 +194,10 @@
     command = if (read) "pbpaste" else "pbcopy", args = character(), backend = "macOS")))
   if (nzchar(Sys.getenv("WSL_DISTRO_NAME"))) candidates <- c(candidates, list(list(
     command = "powershell.exe", args = c("-NoProfile", "-NonInteractive", "-Command",
-      shQuote(if (read) paste0("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); ",
+      if (read) paste0("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); ",
         "[Console]::Write((Get-Clipboard -Raw))") else paste0(
         "[Console]::InputEncoding = [System.Text.UTF8Encoding]::new($false); ",
-        "Set-Clipboard -Value ([Console]::In.ReadToEnd())"))), backend = "Windows through WSL")))
+        "Set-Clipboard -Value ([Console]::In.ReadToEnd())")), backend = "Windows through WSL")))
   for (candidate in candidates) {
     executable <- Sys.which(candidate$command)
     if (nzchar(executable)) { candidate$command <- unname(executable); return(candidate) }
@@ -220,15 +220,19 @@
   error <- tempfile("prism-clipboard-error-")
   on.exit(unlink(c(input, output, error)), add = TRUE)
   if (!is.null(text)) writeBin(charToRaw(enc2utf8(text)), input)
-  status <- tryCatch(suppressWarnings(system2(helper$command, helper$args,
-    stdin = if (is.null(text)) "" else input, stdout = output, stderr = error, timeout = 2)),
-    error = function(e) 1L)
   fail <- function(reason) list(ok = FALSE, text = "", reason = reason)
-  if (!identical(as.integer(status), 0L)) return(fail("The system clipboard helper is unavailable or timed out."))
-  if (!is.null(text)) return(list(ok = TRUE, text = "", reason = ""))
+  if (!is.null(text)) {
+    status <- tryCatch(suppressWarnings(system2(helper$command, shQuote(helper$args),
+      stdin = input, stdout = output, stderr = error, timeout = 2)), error = function(e) 1L)
+    if (!identical(as.integer(status), 0L)) return(fail("The system clipboard helper is unavailable or timed out."))
+    return(list(ok = TRUE, text = "", reason = ""))
+  }
+  result <- .clipboard_process(helper$command, helper$args, output, error)
+  if (!result$ok) return(result)
   bytes <- file.info(output)$size
   if (is.na(bytes) || bytes > limit) return(fail("Clipboard text exceeds the paste limit; nothing was pasted."))
   raw <- readBin(output, "raw", n = limit + 1L)
+  if (length(raw) > limit) return(fail("Clipboard text exceeds the paste limit; nothing was pasted."))
   if (any(raw == as.raw(0))) return(fail("The clipboard contains embedded NUL bytes; nothing was pasted."))
   value <- rawToChar(raw)
   Encoding(value) <- "UTF-8"
@@ -293,6 +297,66 @@
     backend = "session")
 }
 
+#' Run a clipboard reader outside the REPL, with a bounded wait.
+#' @param command,args Executable and literal arguments (never shell-parsed).
+#' @param output,error Temporary files for standard output and error.
+#' @param runner Process runner; replaceable for lifecycle tests.
+#' @return An ok, text, reason record; stdout remains in output.
+#' @noRd
+.clipboard_process <- function(command, args, output, error, runner = processx::run) {
+  stopifnot("reader arguments must be literal strings" = .is_text(command) &&
+    is.character(args) && !anyNA(args) && .is_text(output) && .is_text(error),
+    "runner must be a function" = is.function(runner))
+  # A forcibly stopped Rscript cannot run its normal exit cleanup. In
+  # particular, Windows keeps the file used for -e open until R exits.
+  # Own the child's temporary directory so the parent can remove it even
+  # after a timeout, without touching unrelated files or the parent's env.
+  scratch <- tempfile("prism-clipboard-worker-")
+  if (!dir.create(scratch, mode = "0700", showWarnings = FALSE))
+    return(list(ok = FALSE, text = "", reason = "Could not create the clipboard helper temporary directory."))
+  on.exit(unlink(scratch, recursive = TRUE, force = TRUE, expand = FALSE), add = TRUE)
+  scratch <- normalizePath(scratch, winslash = "/", mustWork = TRUE)
+  result <- tryCatch(runner(command, args, stdout = output, stderr = error,
+    env = c("current", TMPDIR = scratch, TMP = scratch, TEMP = scratch),
+    timeout = 2, cleanup_tree = TRUE, windows_hide_window = TRUE,
+    error_on_status = FALSE), error = function(e) NULL)
+  reason <- if (is.null(result)) "The system clipboard helper could not start." else
+    if (isTRUE(result$timeout)) "The system clipboard read timed out (2 seconds)." else
+      if (!identical(as.integer(result$status), 0L)) "The system clipboard helper failed." else ""
+  list(ok = !nzchar(reason), text = "", reason = reason)
+}
+
+#' Isolate the native Windows clipboard read from the interactive R process.
+#' @param limit Maximum UTF-8 bytes.
+#' @param worker Installed helper script (replaceable for offline tests).
+#' @return An ok, text, reason record.
+#' @noRd
+.clipboard_windows_read <- function(limit,
+    worker = system.file("scripts", "clipboard-read.R", package = "prismrepl")) {
+  stopifnot("clipboard limit must be a positive integer no greater than 8 MiB" =
+    .is_count(limit, 1L) && limit <= 8388608L)
+  fail <- function(reason) list(ok = FALSE, text = "", reason = reason)
+  if (!nzchar(worker) || !file.exists(worker)) return(fail("The clipboard reader is missing."))
+  executable <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "Rscript.exe" else "Rscript")
+  task <- tempfile("prism-clipboard-task-"); answer <- tempfile("prism-clipboard-answer-")
+  output <- tempfile("prism-clipboard-out-"); error <- tempfile("prism-clipboard-error-")
+  on.exit(unlink(c(task, answer, output, error)), add = TRUE)
+  saveRDS(list(limit = as.integer(limit), libraries = .libPaths(),
+    library = dirname(getNamespaceInfo(asNamespace("prismrepl"), "path"))), task)
+  result <- .clipboard_process(executable, c("--vanilla", worker, task, answer), output, error)
+  if (!result$ok) return(result)
+  # The worker produces a bounded serialized record, not executable text.
+  bytes <- file.info(answer)$size
+  if (is.na(bytes) || bytes > limit + 65536L) return(fail("The clipboard reader returned no valid result."))
+  value <- tryCatch(readRDS(answer), error = function(e) NULL)
+  if (!is.list(value) || !.is_flag(value$ok) || !is.character(value$text) ||
+      length(value$text) != 1L || is.na(value$text) ||
+      !is.character(value$reason) || length(value$reason) != 1L || is.na(value$reason) ||
+      !isTRUE(utf8::utf8_valid(value$text)) || nchar(value$text, type = "bytes") > limit)
+    return(fail("The clipboard reader returned invalid or oversized text."))
+  value
+}
+
 #' Read Clipboard Text after an Explicit Paste Gesture
 #' @param limit Maximum UTF-8 bytes; oversized input is rejected intact.
 #' @return An ok, text, reason record. Falls back to the last Prism selection
@@ -304,7 +368,7 @@
   available <- FALSE
   if (.Platform$OS.type == "windows") {
     available <- TRUE
-    out <- .Call(C_clipboard_read, limit)
+    out <- .clipboard_windows_read(limit)
     if (out$ok) return(out)
   } else {
     helper <- .clipboard_program("read")
@@ -324,4 +388,28 @@
   }
   list(ok = FALSE, text = "", reason =
     "Clipboard reading needs wl-paste, xclip, xsel or a host paste shortcut (usually Ctrl+Shift+V).")
+}
+
+
+#' Stage Complete Clipboard Text for Explicit Approval
+#' @param state Console session environment.
+#' @param import Prefix the clipboard with the selected import command.
+#' @return NULL invisibly, with a staged draft on success.
+#' @noRd
+.stage_clipboard <- function(state, import = FALSE) {
+  stopifnot("state must contain a configuration" = is.environment(state) &&
+    inherits(state$config, "prismrepl_config"), "import must be logical" = .is_flag(import))
+  config <- state$config
+  clip <- .clipboard_read(config$max_paste)
+  if (!clip$ok) stop(clip$reason, call. = FALSE)
+  text <- gsub("\r\n?", "\n", clip$text)
+  stopifnot("clipboard must contain nonempty text" = .is_text(text) && nzchar(trimws(text)),
+    "clipboard text contains terminal control characters" = !stringi::stri_detect_regex(text, "[\\p{Cc}&&[^\\n\\t]]"))
+  if (import) text <- paste0(if (config$max_lines > 1L)
+    paste0(.command_prefix(config), "import\n") else .import_draft(config), text)
+  stopifnot("clipboard draft exceeds max_paste or max_lines; nothing was staged" =
+    nchar(text, type = "bytes") <= config$max_paste &&
+    stringi::stri_count_fixed(text, "\n") + 1L <= config$max_lines)
+  state$initial <- text
+  invisible(NULL)
 }

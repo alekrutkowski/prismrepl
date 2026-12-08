@@ -46,6 +46,18 @@ def main():
         os.write(master, b"\x1b[<0;12;8M\x1b[<48;14;9M\x1b[<0;14;9m\x1b[<22;20;10M"
                  b"\x1b[<64;12;8M\x1b[<65;12;8M\n\r\x1b[200~" +
                  "\u03b1 <- 1\n\u03b1 + 1\n".encode("utf-8") + b"\x1b[201~")
+        def send_all(payload):
+            pending = memoryview(payload)
+            deadline = time.monotonic() + 15
+            while pending:
+                assert time.monotonic() < deadline, "Timed out sending paste"
+                if select.select([], [master], [], 0.1)[1]:
+                    pending = pending[os.write(master, pending[:4096]):]
+
+        expect(b"READY_LONG_PASTE")
+        send_all(b"\x1b[200~" + b"a" * 1048576 + b"TAIL\x1b[201~")
+        expect(b"READY_OVERSIZED_PASTE")
+        send_all(b"\x1b[200~" + b"a" * 1100001 + b"\x1b[201~z")
         expect(b"READY_MOUSE_DISABLED")
         os.write(master, b"\x1b[<0;12;8Mx")
         expect(b"NATIVE_IO_OK")

@@ -32,8 +32,8 @@ proc = subprocess.Popen([r, '--vanilla', '--quiet', '--interactive'],
 raw = bytearray()
 ansi = re.compile(rb'\x1b\][^\x07]*(?:\x07|\x1b\\)|\x1b\[[0-?]*[ -/]*[@-~]')
 
-def plain():
-    return ansi.sub(b'', bytes(raw)).replace(b'\r', b'').decode('utf-8', 'replace')
+def plain(after=0):
+    return ansi.sub(b'', bytes(raw[after:])).replace(b'\r', b'').decode('utf-8', 'replace')
 
 def collect(seconds=0.3):
     deadline = time.monotonic() + seconds
@@ -49,11 +49,11 @@ def collect(seconds=0.3):
             break
         raw.extend(chunk)
 
-def wait_for(marker, timeout=20):
+def wait_for(marker, timeout=20, after=0):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         collect(0.1)
-        if marker in plain():
+        if marker in plain(after):
             return
         if proc.poll() is not None:
             break
@@ -88,9 +88,18 @@ def expression(text):
 try:
     wait_for('> ')
     send(code + '\n')
-    wait_for('r> ')
+    wait_for('[1] r> ')
     expression('x <- 41; cat("EVAL_OK=", x + 1, "\\n", sep="")')
     wait_for('EVAL_OK=42')
+    wait_for('[2] r> ')
+    expression(':recall 1')
+    wait_for('[3] r> x <- 41; cat(')
+    wait_editor()
+    cancelled_after = len(raw)
+    send('\x03')
+    wait_editor(after=cancelled_after)
+    wait_for('Draft cancelled; no history entry.', after=cancelled_after)
+    wait_for('[3] r> ', after=cancelled_after)
     expression('caf\u00e9 <- "\u6f22\u5b57 \U0001f9ea"; cat("UNICODE_OK=", caf\u00e9, "\\n", sep="")')
     wait_for('UNICODE_OK=\u6f22\u5b57 \U0001f9ea')
     expression('f <- function(x) {\n  x + 1\n}; cat("MULTI_OK=", f(2), "\\n", sep="")')

@@ -275,12 +275,22 @@ try:
 
     # Actual typed keys insert pairs and consume their generated closers once.
     send("paired_value <- sum(c(1, 2))")
-    wait_screen("r> paired_value <- sum(c(1, 2))")
+    wait_screen("[1] r> paired_value <- sum(c(1, 2))")
     send("\r")
     wait_until(lambda: "paired_value  numeric" in model.text() and
                "READY" in model.text().splitlines()[0], "typed pair evaluation completed")
     expression('stopifnot(identical(paired_value,3));cat("PAIRS_", "TYPED_OK\\n",sep="")')
     wait_screen("PAIRS_TYPED_OK")
+    wait_screen("[3] r>")
+    expression(":recall 1")
+    wait_screen("[4] r> paired_value <- sum(c(1, 2))")
+    send("\r")
+    wait_screen("[5] r>")
+    # Repeating the expression gets a new number without renumbering [1].
+    expression(":recall 1")
+    wait_screen("[6] r> paired_value <- sum(c(1, 2))")
+    send("\x03")
+    collect(0.15)
 
     # A complete first line must remain editable after Ctrl+J, including on
     # terminals where Alt+Enter is intercepted before it reaches R.

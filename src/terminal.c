@@ -27,7 +27,6 @@
 #include <sys/ioctl.h>
 #endif
 
-#define PRISM_PASTE_MAX (1024U * 1024U)
 #define PRISM_ESCAPE_WAIT 35
 #define TOKEN_TIMEOUT 0
 #define TOKEN_BYTE 1
@@ -68,7 +67,7 @@ typedef struct {
     unsigned char utf8[4];
     size_t utf8_length;
     unsigned char *paste;
-    size_t paste_length;
+    size_t paste_length, paste_capacity, paste_limit;
     int paste_active, paste_match, paste_truncated;
 #ifdef _WIN32
     HANDLE input, output;
@@ -465,12 +464,17 @@ static void close_state(terminal_state *state) {
     free(state);
 }
 
-SEXP C_term_open(SEXP finalizer, SEXP mouse) {
+SEXP C_term_open(SEXP finalizer, SEXP mouse, SEXP max_paste) {
     SEXP pointer;
     terminal_state *state;
     if (!Rf_isFunction(finalizer)) Rf_error("Terminal finalizer must be a function.");
     if (TYPEOF(mouse) != LGLSXP || XLENGTH(mouse) != 1 || LOGICAL(mouse)[0] == NA_LOGICAL)
         Rf_error("Mouse input must be one non-missing logical.");
+    int limit = Rf_asInteger(max_paste);
+    if (limit == NA_INTEGER || limit < 1) Rf_error("Paste limit must be a positive integer.");
+    /* The UTF-8 sanitizer can expand one byte into three. Keep its result
+       representable by Rf_mkCharLenCE, including on 32-bit platforms. */
+    if (limit > INT_MAX / 3) limit = INT_MAX / 3;
     if (active_terminal != NULL) Rf_error("A prismrepl terminal is already active.");
     if (!supported_terminal()) return R_NilValue;
     pointer = PROTECT(R_MakeExternalPtr(NULL, Rf_install("prismrepl_terminal"), R_NilValue));
@@ -480,6 +484,7 @@ SEXP C_term_open(SEXP finalizer, SEXP mouse) {
     if (state == NULL) Rf_error("Cannot allocate terminal state.");
     state->owner = pointer;
     state->mouse_enabled = LOGICAL(mouse)[0];
+    state->paste_limit = (size_t) limit;
     R_SetExternalPtrAddr(pointer, state);
     size_now(&state->width, &state->height);
 #ifdef _WIN32
@@ -850,9 +855,20 @@ static SEXP key_result(prism_key key) {
 }
 
 static void append_paste(terminal_state *state, unsigned char byte) {
-    if (state->paste_length < PRISM_PASTE_MAX)
-        state->paste[state->paste_length++] = byte;
-    else state->paste_truncated = 1;
+    if (state->paste_truncated) return;
+    if (state->paste_length >= state->paste_limit) {
+        state->paste_truncated = 1;
+        return;
+    }
+    if (state->paste_length == state->paste_capacity) {
+        size_t capacity = state->paste_capacity ? state->paste_capacity * 2U : 4096U;
+        if (capacity > state->paste_limit) capacity = state->paste_limit;
+        unsigned char *grown = (unsigned char *) realloc(state->paste, capacity);
+        if (grown == NULL) { state->paste_truncated = 1; return; }
+        state->paste = grown;
+        state->paste_capacity = capacity;
+    }
+    state->paste[state->paste_length++] = byte;
 }
 
 static SEXP read_paste(terminal_state *state, int timeout) {
@@ -882,6 +898,14 @@ static SEXP read_paste(terminal_state *state, int timeout) {
             ++state->paste_match;
             if (state->paste_match == 6) {
                 prism_key key = {PK_NONE, 0, 0};
+                /* Drain the complete paste protocol, but never expose a
+                   truncated payload as executable text or a partial path. */
+                if (state->paste_truncated) {
+                    state->paste_active = 0;
+                    state->paste_match = 0;
+                    state->paste_length = 0;
+                    return event_result("paste", key, NULL, 0, 1);
+                }
                 size_t capacity = state->paste_length * 3U + 1U;
                 unsigned char *clean = (unsigned char *) R_alloc(capacity, 1);
                 size_t length = prism_utf8_sanitize(state->paste, state->paste_length, clean, capacity);
@@ -988,8 +1012,6 @@ static SEXP read_body(void *data) {
         prism_key key = read_escape(state, &mouse);
         if (mouse.valid) return state->mouse_enabled ? mouse_result(mouse) : empty_event("timeout");
         if (key.key == PK_PASTE_START) {
-            if (state->paste == NULL) state->paste = (unsigned char *) malloc(PRISM_PASTE_MAX);
-            if (state->paste == NULL) Rf_error("Cannot allocate paste buffer.");
             state->paste_active = 1;
             state->paste_length = 0;
             state->paste_match = 0;

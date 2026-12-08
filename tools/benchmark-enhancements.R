@@ -23,7 +23,13 @@ results <- list(run("typing-short", 500L, function() edit(small, text)),
   run("200-consecutive-inserts", 5L, sequence),
   run("cursor-long", 500L, function() edit(large, left)),
   run("render-long", 30L, function() ns$.editor_frame(large, 100L, 30L, "r> ", "+  ", character(), config)),
+  run("inline-short-frame", 100L, function() ns$.editor_display_frame(small, c(width = 100L, height = 30L), "r> ", "+  ", character(), config)),
   run("preview-million-rows", 100L, function() preview_object(df, rows = 12L)))
+single <- ns$.editor_state(paste0('x <- "', strrep("a", 32768L), 'TAIL"'))
+results <- c(results, list(run("long-single-line-geometry", 15L, function()
+  ns$.editor_wrap_geometry(single, 100L, "r> ", "+  ", config)),
+  run("inline-long-single-line", 10L, function()
+    ns$.editor_display_frame(single, c(width = 100L, height = 30L), "r> ", "+  ", character(), config))))
 if (exists(".table_order", ns, inherits = FALSE)) {
   spec <- ns$.explorer_preview_spec(df)
   results <- c(results, list(run("explicit-sort-million", 3L, function() ns$.table_order(spec, 1L)),

@@ -4,6 +4,8 @@
 #' Enter `:help` for commands, `:keys` or F2 for shortcuts, and `:quit` to return
 #' to the ordinary R prompt. Native terminal mode is used only for interactive
 #' terminal input; `mode = "basic"` uses the host console's line editor.
+#' Input prompts show stable session-local numbers for `:recall NUMBER`;
+#' multiline submissions share one number and `:history` uses the same numbers.
 #' Supported terminals use a responsive full-screen layout by default. Set
 #' `config = repl_config(ui = "inline")` to retain the terminal's own scrollback.
 #' Use `:prefix` to choose and save a preferred command prefix. All characters
@@ -29,6 +31,7 @@ repl <- function(envir = .GlobalEnv, config = repl_config(), mode = "auto") {
   state$config <- config
   state$history <- if (is.null(config$history_file)) character() else
     repl_history(config$history_file, config$history_limit)
+  state$numbered_history <- .numbered_history(state$history)
   state$last <- NULL
   state$last_error <- NULL
   state$initial <- ""
@@ -63,9 +66,10 @@ repl <- function(envir = .GlobalEnv, config = repl_config(), mode = "auto") {
     .remember_initial_theme(cfg)
     state$config$theme_initial <- FALSE
   }
-  .emit(c("prismrepl 0.6.10", ":help commands  :keys shortcuts  :quit return to R"),
+  .emit(c(paste("prismrepl", as.character(utils::packageVersion("prismrepl"))), ":help commands  :keys shortcuts  :quit return to R"),
     "heading", cfg, command_hint = TRUE)
-  if (!native) .emit("Basic console mode. Editing is provided by the host R console.", "muted", cfg)
+  if (!native) .emit("Basic console mode. Host editing may limit long lines; use :paste or :import clipboard to stage clipboard text.",
+    "muted", cfg, command_hint = TRUE)
   repeat {
     if (!state$running) break
     cfg <- state$config
@@ -83,8 +87,14 @@ repl <- function(envir = .GlobalEnv, config = repl_config(), mode = "auto") {
     }
     cfg$initial_text <- state$initial
     state$initial <- ""
-    entry <- tryCatch(if (native) read_expression(history = state$history, envir = envir,
-      config = cfg, status = status) else .read_basic(cfg, status),
+    # Freeze the prompt number for this draft. Cancellation and blank input
+    # do not consume it; the prefix never enters the editable source buffer.
+    prior_numbered <- state$numbered_history
+    prompts <- .numbered_history_prompts(prior_numbered$next_id)
+    entry <- tryCatch(if (native) read_expression(prompt = prompts$prompt,
+      continuation = prompts$continuation, history = state$history, envir = envir,
+      config = cfg, status = status) else .read_basic(cfg, status,
+        prompt = prompts$prompt, continuation = prompts$continuation),
       interrupt = function(e) list(action = "cancel", text = ""),
       error = function(e) {
         term_reset()
@@ -92,21 +102,28 @@ repl <- function(envir = .GlobalEnv, config = repl_config(), mode = "auto") {
         list(action = "eof", text = "")
       })
     if (entry$action == "eof") break
-    if (entry$action == "cancel" || !nzchar(trimws(entry$text))) next
+    if (entry$action == "cancel") {
+      # Inline/basic scrollback can still show the cancelled draft under its
+      # prospective number. Make clear that the number was not consumed.
+      if (!fullscreen) .emit("Draft cancelled; no history entry.", "muted", cfg)
+      next
+    }
+    if (!nzchar(trimws(entry$text))) next
     text <- entry$text
     if (is.environment(cfg$screen) && isTRUE(cfg$screen$active)) {
       code_lines <- strsplit(text, "\n", fixed = TRUE)[[1L]]
       colored <- .highlight_r_window(text, 1L, length(code_lines), theme = cfg$theme,
                                       color = cfg$color, rainbow = cfg$rainbow)
-      prefixes <- c("r> ", rep("+  ", max(0L, length(colored) - 1L)))
+      prefixes <- c(prompts$prompt, rep(prompts$continuation, max(0L, length(colored) - 1L)))
       styled_input <- paste0(style_text(prefixes, "prompt", cfg$theme, cfg$color), colored)
       attr(styled_input, "prism_source") <- list(text = text, prefixes = prefixes)
       screen_append(cfg$screen, styled_input, "input", ansi = TRUE)
       cfg$screen$last_editor <- NULL
     }
     state$history <- .history_submit(state$history, text, cfg$history_limit)
+    state$numbered_history <- .numbered_history_submit(prior_numbered, text, cfg$history_limit)
     if (.is_command_input(text)) {
-      tryCatch(.repl_command(text, state, envir),
+      tryCatch(.repl_command(text, state, envir, recall_snapshot = prior_numbered),
         error = function(e) .emit(paste0("Command error: ", conditionMessage(e)), "error", cfg),
         interrupt = function(e) .emit("Cancelled.", "muted", cfg))
       next
@@ -176,10 +193,11 @@ repl <- function(envir = .GlobalEnv, config = repl_config(), mode = "auto") {
 #' Read an Expression with the Host Console
 #' @param config Console configuration.
 #' @param status Status lines.
+#' @param prompt,continuation Display-only prompts for the current submission.
 #' @return A submission or cancellation record.
 #' @keywords internal
 #' @noRd
-.read_basic <- function(config, status = character()) {
+.read_basic <- function(config, status = character(), prompt = "r> ", continuation = "+  ") {
   stopifnot("config must be a configuration" = inherits(config, "prismrepl_config"),
             "status must be character" = is.character(status))
   if (length(status)) .emit(status, "muted", config)
@@ -190,17 +208,43 @@ repl <- function(envir = .GlobalEnv, config = repl_config(), mode = "auto") {
     if (length(value)) value[[1L]] else NULL
   }
   lines <- if (is.null(config$initial_text)) "" else config$initial_text
-  if (nzchar(lines)) {
+  if (nzchar(lines) && identical(lines, paste0(.command_prefix(config), "import "))) {
+    .emit("Enter one or more file paths, one per line or separated by spaces. Blank line imports; Ctrl+C cancels.",
+      "muted", config)
+    .emit("Use clipboard (or c) instead to stage the clipboard for review.", "muted", config)
+    paths <- character()
+    prefix <- paste0(.command_prefix(config), "import ")
+    bytes <- nchar(prefix, type = "bytes")
+    exceeded <- FALSE
+    repeat {
+      extra <- read_line(if (!length(paths) && !exceeded) prompt else continuation)
+      if (is.null(extra)) return(list(action = "eof", text = ""))
+      if (!nzchar(trimws(extra))) break
+      # Drain the remaining path lines after overflow, without retaining or
+      # executing a partial batch. A blank line ends basic-mode path entry.
+      if (exceeded) next
+      bytes <- bytes + nchar(extra, type = "bytes") + as.integer(length(paths) > 0L)
+      if (bytes > config$max_paste || length(paths) >= config$max_lines) {
+        exceeded <- TRUE
+        .emit("Input limit exceeded; finish with a blank line. Nothing will be imported.", "warning", config)
+        next
+      }
+      paths <- c(paths, extra)
+      if (length(paths) == 1L && identical(.command_subcommand("import", extra), "clipboard")) break
+    }
+    if (exceeded || !length(paths)) return(list(action = "cancel", text = ""))
+    lines <- paste0(prefix, paste(paths, collapse = "\n"))
+  } else if (nzchar(lines)) {
     .emit(lines, "input", config)
     .emit("Recalled expression shown above. Enter to execute; Ctrl+C to cancel.", "muted", config)
-    extra <- read_line("r> ")
+    extra <- read_line(prompt)
     if (is.null(extra)) return(list(action = "eof", text = ""))
     if (nzchar(extra)) lines <- extra
-  } else lines <- read_line("r> ")
+  } else lines <- read_line(prompt)
   if (is.null(lines)) return(list(action = "eof", text = ""))
   repeat {
     if (.is_command_input(lines) || parse_status(lines) != "incomplete") break
-    extra <- read_line("+  ")
+    extra <- read_line(continuation)
     if (is.null(extra)) return(list(action = "eof", text = lines))
     lines <- paste(lines, extra, sep = "\n")
   }
@@ -281,10 +325,11 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file(),
 #' @param text The command text.
 #' @param state Session state.
 #' @param envir Evaluation environment.
+#' @param recall_snapshot Numbered entries before the current submission, or NULL.
 #' @return NULL invisibly.
 #' @keywords internal
 #' @noRd
-.repl_command <- function(text, state, envir) {
+.repl_command <- function(text, state, envir, recall_snapshot = NULL) {
   stopifnot("text must be one command" = .is_text(text),
             "state and envir must be environments" = is.environment(state) && is.environment(envir))
   parsed <- .command_parse(text, state$config$commands_file)
@@ -330,7 +375,16 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file(),
       if (.is_text(result$staged)) state$initial <- result$staged
       if (result$dirty) .emit("Unsaved script edits discarded.", "muted", cfg)
     },
-    import = .import_command(parsed$raw, state, envir),
+    import = {
+      if (!nzchar(parsed$raw)) {
+        state$initial <- .import_draft(cfg)
+        .emit("Paste or type file paths and submit to import. Use :import clipboard for explicit clipboard staging.",
+          "muted", cfg, command_hint = TRUE)
+      } else if (identical(.command_subcommand(cmd, parsed$raw), "clipboard")) {
+        .stage_clipboard(state, import = TRUE)
+      } else .import_command(parsed$raw, state, envir)
+    },
+    paste = { need(0L); .stage_clipboard(state) },
     models = .models_command(args, envir, cfg),
     rm = .batch_action("objects", args, state, envir),
     packages = .tui_table(loaded_packages(), "Packages and namespaces", cfg),
@@ -345,8 +399,8 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file(),
       .command_evaluate(call, state, envir)
     },
     install = {
-      usage(length(args) >= 1L, "use :install PACKAGE ... or :install ARCHIVE or :install --refresh")
-      if (identical(args, "--refresh")) {
+      usage(length(args) >= 1L, "use :install PACKAGE ... or :install ARCHIVE or :install refresh")
+      if (identical(.command_subcommand(cmd, parsed$raw), "refresh")) {
         index <- .cran_package_names(refresh = TRUE)
         .emit(.command_text(index$status, .command_prefix(cfg)), "message", cfg)
       } else if (.install_path_input(parsed$raw)) {
@@ -437,16 +491,16 @@ repl_commands <- function(details = FALSE, commands_file = repl_commands_file(),
     match = .editing_preference_command("match_pairs", args, state),
     ai = .ai_command(args, state),
     history = {
-      entries <- state$history
-      ids <- seq_along(entries)
-      if (length(args)) ids <- ids[grepl(paste(args, collapse = " "), entries, fixed = TRUE)]
-      panel(unlist(lapply(ids, function(i) c(paste0("[", i, "]"), strsplit(entries[i], "\n", fixed = TRUE)[[1L]], "")),
-                   use.names = FALSE), "Command history")
+      numbered <- if (is.null(state$numbered_history)) .numbered_history(state$history) else state$numbered_history
+      panel(.numbered_history_lines(numbered, paste(args, collapse = " ")), "Command history")
     },
     recall = {
-      need(1L); n <- suppressWarnings(as.integer(args[1L]))
-      stopifnot("history number is out of range" = .is_count(n, 1L) && n <= length(state$history))
-      state$initial <- state$history[n]
+      need(1L)
+      # Recall sees the entries that existed when this command was entered,
+      # even when recording the recall command itself evicts the oldest one.
+      numbered <- if (!is.null(recall_snapshot)) recall_snapshot else
+        if (!is.null(state$numbered_history)) state$numbered_history else .numbered_history(state$history)
+      state$initial <- .numbered_history_recall(numbered, args[[1L]])
     },
     trace = panel(if (length(state$last_error$trace)) state$last_error$trace else "No captured trace.", "Last error trace"),
     explain = .explain_command(args, state),

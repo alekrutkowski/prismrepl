@@ -54,7 +54,8 @@ or \code{midnight} otherwise and remembers it when persistence is enabled.}
 
 \item{history_file}{Optional history file. \code{NULL} keeps history in memory only.}
 
-\item{history_limit}{Maximum number of history entries retained.}
+\item{history_limit}{Maximum number of retained numbered submissions, and
+separately the maximum number of deduplicated navigation history entries.}
 
 \item{status}{Status fields: \code{process_memory}, \code{directory}, \code{git}, \code{objects},
 \code{packages}, \code{memory}. \code{process_memory} is enabled by default and reports the
@@ -74,7 +75,9 @@ print methods (\code{"print"}). Custom S3/S4 classes retain their print methods.
 \item{confirm}{Logical; confirm batch removal and detachment in the console.}
 
 \item{max_paste}{Maximum UTF-8 bytes in the editable expression, including
-typed text, paste, completion, pipe insertion, and recalled history.}
+typed text, paste, completion, pipe insertion, and recalled history.
+Native bracketed paste uses this limit and rejects an oversized payload
+without inserting any of it. There is no separate per-line byte limit.}
 
 \item{max_lines}{Maximum logical lines in the editable expression. Soft
 wrapping to the terminal width does not count as additional logical lines.}

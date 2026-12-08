@@ -1,5 +1,6 @@
 """Shared state snapshots for the POSIX integration harnesses."""
 import fcntl
+import re
 import struct
 import sys
 import termios
@@ -20,3 +21,9 @@ def terminal_snapshot(fd):
     if sys.platform == "darwin":
         fcntl.ioctl(fd, termios.FIONREAD, struct.pack("i", 0))
     return termios.tcgetattr(fd)
+
+
+def matches_repl_prompt(line, staged=""):
+    """Match one complete numbered prompt, not an earlier or partial draft."""
+    return re.fullmatch(r"\[[1-9][0-9]*\] " + re.escape(("r> " + staged).rstrip()),
+                        line.strip()) is not None

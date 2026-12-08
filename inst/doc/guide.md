@@ -1,6 +1,6 @@
 # Prism REPL guide
 
-Version 0.7.0.9005.
+Version 0.7.0.9012.
 
 ## Capabilities at a glance
 
@@ -326,6 +326,8 @@ text without executing it; review pasted code before pressing <kbd>Enter</kbd>.
 | <kbd>Ctrl+A</kbd> / <kbd>Ctrl+E</kbd>        | Move to the beginning / end of the expression             |
 | <kbd>Ctrl+K</kbd> / <kbd>Ctrl+U</kbd>        | Cut to line end / line start                              |
 | <kbd>Ctrl+W</kbd> / <kbd>Alt+Y</kbd>         | Cut previous word / reinsert the last cut                 |
+| <kbd>Alt+U</kbd>                            | Clear the entire draft (undo with Ctrl+Z)                 |
+| <kbd>Alt+V</kbd> / <kbd>Ctrl+V</kbd>        | Insert clipboard text without submitting                  |
 | <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd>        | Undo / redo the current text buffer                       |
 | <kbd>F4</kbd>                                | Reindent the current R buffer                            |
 | <kbd>Ctrl+C</kbd>                            | Cancel pending input; during evaluation, interrupt R      |
@@ -346,6 +348,34 @@ cursor position. Opening the cheatsheet does not submit the expression.
 `:bind ACTION ` command for editing. The `max_paste` and `max_lines` settings
 bound the entire editable expression, including typing, completion, recall and
 paste. A rejected insertion preserves the previous buffer and explains why.
+
+### Long input and clipboard
+
+Both native layouts soft-wrap long logical lines, with a viewport that follows
+the cursor. Up and Down move between visual rows; Home and End move to the
+start and end of the logical line, and Ctrl+A/Ctrl+E go to the ends of the draft.
+Wrapping never inserts line breaks into the source. There is no 4095-byte
+per-line limit in the native editor. The existing default limits are 100,000
+UTF-8 bytes and 2,000 logical lines per draft; raise them in `repl_config()`
+when necessary. The native paste buffer grows only as needed and rejects
+oversized bracketed pastes in full instead of accepting a partial command.
+
+Use Alt+U to clear all logical lines, even with the cursor in the middle.
+Ctrl+Z restores the cleared draft. Ctrl+U still cuts to the start of the
+current logical line, and Ctrl+C cancels the draft entirely.
+
+Alt+V (or Ctrl+V when the terminal forwards it) reads the system clipboard
+and inserts the text without submitting. `:paste` stages a new draft for
+approval. It works in basic mode too, bypassing the host's line reader for
+the clipboard text. On Linux, clipboard reading requires a supported provider
+(`wl-paste`, `xclip`, `xsel`) or Prism's internal copied selection; it is bounded
+by the configured byte limit and an additional 8 MiB clipboard safety cap.
+For WSL or a remote terminal without a clipboard provider, use native
+bracketed paste when supported, or source a saved file. Unbracketed host paste
+may send embedded newlines as Enter keystrokes; use explicit clipboard staging
+when pasting several lines in an environment that does not distinguish paste
+from typing. The basic host line reader itself is not replaced.
+
 
 ### Function help at the cursor
 
@@ -439,14 +469,32 @@ name completion to local package archives.
 
 ### History, including console commands
 
-Every nonempty submitted expression and colon command enters history, including
-commands that report an error. Choosing a palette item alone does not enter it
-in history; it becomes an entry when you submit it. Repeating an identical entry
-moves it to the newest position, within the configured history limit.
+Each input prompt shows its session-local history number in square brackets:
 
-`:history` opens the numbered list; `:history theme` filters it. `:recall 12`
-places entry 12 back in the editor. It does not run it. <kbd>Ctrl+R</kbd> searches complete
-entries, including multiline R expressions and commands such as `:source`.
+```text
+[1] r> x <- 41
+[2] r> x + 1
+[1] 42
+[3] r> result <- sum(
+    +    1, 2, 3
+    +  )
+[4] r> :recall 2
+[5] r> x + 1
+```
+
+`:recall 2` stages the complete source of submission 2 for editing; press
+Enter to run it. `:history` shows the same numbers, and `:history theme`
+filters the list without renumbering. Numbers are assigned to complete
+submitted expressions (including console commands and errors), not to
+individual logical or wrapped rows. Empty and cancelled drafts do not consume
+a number. The displayed prefix is never included in the R expression.
+
+Numbered recall retains the most recent `history_limit` submissions, including
+repeated commands. Numbers never change or identify a different expression
+within a session; an expired number reports an error. Repeating an expression
+gets a new number. Arrow-key navigation, Ctrl+R search and persisted history
+retain their existing deduplication behavior. On restart, restored history is
+numbered from 1, and new submissions continue after it.
 
 History is kept in memory by default. Opt into a file if you want it across R
 sessions:
@@ -477,7 +525,7 @@ without staging anything. <kbd>Ctrl+U</kbd> clears the query. **<kbd>Tab</kbd> s
 logical groups and alphabetical order**, while retaining the selected command
 when possible. You can start with a filter, for example `:h package`.
 
-The table below is the complete reference for all 41 built-in commands. It uses
+The table below is the complete reference for all 45 built-in commands. It uses
 the default `:` prefix; substitute any supported prefix, such as `/help`. Aliases
 mean exactly the same thing as their full command names; collisions use two letters.
 
@@ -491,13 +539,17 @@ mean exactly the same thing as their full command names; collisions use two lett
 | `:objects [TEXT]`               | `:o`  | Workspace          | Explore workspace bindings, optionally filtering their names.                                                           |
 | `:view NAME`                    | `:v`  | Workspace          | Inspect an object's structure, values, attributes and slots.                                                            |
 | `:edit NAME`                    | `:ed` | Workspace          | Edit a function in a small editor; validate and save explicitly with <kbd>Ctrl+S</kbd>.                                 |
+| `:open PATH`                    | `:op` | Files              | Open or create an R script for editing. |
+| `:models NAME [NAME ...]`       | `:mo` | Workspace          | Inspect and compare regression models. |
 | `:rm [NAME ...]`                | `:r`  | Workspace          | Remove named objects, or select a batch interactively.                                                                  |
 | `:packages`                     | `:p`  | Packages           | List attached packages and loaded namespaces.                                                                           |
 | `:attach PACKAGE ...`           | `:a`  | Packages           | Attach installed packages in order with library(); stop at the first error. <kbd>Tab</kbd> completes each package name. |
 | `:detach [PACKAGE ...]`         | `:de` | Packages           | Detach named packages, or select a batch; retain namespaces.                                                            |
-| `:install PACKAGE ...\|ARCHIVE` | `:i`  | Packages           | Install repository packages or one local archive. Tab completes names or paths; --refresh refreshes the CRAN index.     |
+| `:install PACKAGE ... \| ARCHIVE \| refresh` | `:i`  | Packages           | Install repository packages or one local archive. Tab completes names or paths; `refresh` (or `:i r`) refreshes the CRAN index.     |
 | `:installgh USER/REPO`          | `:ig` | Packages           | Install a GitHub package with remotes::install_github(); no quotes needed.                                              |
 | `:files [PATH]`                 | `:f`  | Files              | Browse directories and preview text files; stage a source command for an R script.                                      |
+| `:import [PATH ... \| clipboard]`            | `:im` | Files              | Import paths on one or several lines; without paths, open a paste-ready draft; `clipboard` (or `:im c`) stages clipboard paths. |
+| `:paste`                        | `:pa` | History and errors | Stage complete clipboard text for review. |
 | `:source PATH`                  | `:so` | Files              | Run an R script in this workspace. Unquoted path spaces and single backslashes are preserved.                           |
 | `:cd [PATH]`                    | `:c`  | Files              | Change working directory; with no path, show the current directory like :pwd.                                           |
 | `:pwd`                          | `:pw` | Files              | Show the current working directory.                                                                                     |
@@ -696,8 +748,11 @@ On the first <kbd>Tab</kbd> after `:install`, Prism starts a background R proces
 the CRAN package names using R's `available.packages()`. The editor remains
 responsive and explains that the index is being prepared. Press <kbd>Tab</kbd> again
 shortly. The plain-text name cache is reused across sessions and refreshed after
-24 hours; cached names remain usable while it refreshes. `:install --refresh`
-retries or explicitly refreshes the index. No download happens merely from
+24 hours; cached names remain usable while it refreshes. `:install refresh`
+(or `:i r`) retries or explicitly refreshes the index. The former
+`:install --refresh` spelling still works. Subcommands are recognized only as
+standalone, unquoted arguments: use `:install "refresh"` to install a package
+with that literal name. No download happens merely from
 loading the package or constructing a configuration. Completion lists CRAN names;
 R's installer still decides compatibility, dependencies and binary availability.
 
@@ -989,6 +1044,14 @@ change batches, and `s` toggles approximate sizes in structural views.
 <kbd>F2</kbd> explains the explorer keys. Large containers are inspected in bounded
 batches; size measurements are cached for visible records.
 
+In Children and Attributes, press `n` to switch to full-name mode. All
+names in the current batch retain their complete text. Use `h` and `l` to
+pan horizontally and `H` and `L` to jump to the beginning and far right of
+the batch. Up/Down, filtering, and opening a child still work normally.
+Press `n` again to restore the compact detail table. Unicode names are
+measured in display cells, and the original objects are unchanged. In the
+Preview tab, `h`/`l` still navigate data columns instead.
+
 ### Filtering preview values
 
 Open a data frame with `:view iris`, press <kbd>Tab</kbd> to select **Preview**, then press
@@ -1013,10 +1076,48 @@ its relevant values and can take longer than a redraw.
 
 Filters match safe value text before terminal-width clipping: full character
 values, factor labels, Date values and formatted numbers. Higher-dimensional
-atomic arrays use linear element indices. List-column cells use their short
-preview summaries; open a nested child to inspect its values in detail.
+arrays search the currently selected matrix slice, with row identifiers local
+to that slice. List-column and list-array cells use their short preview
+summaries; open a nested child to inspect its values in detail.
 Function, environment and S4 Preview filters search their bounded explanatory
 text. They do not evaluate bindings or call custom printing methods.
+
+### Multidimensional arrays
+
+Assign `cube <- datasets::Titanic`, then run `:view cube` to open the
+four-dimensional contingency table as a matrix slice, with the first dimension
+on rows and the second on columns. The heading gives
+the position, extent and available name of each remaining dimension, for
+example `Slice: *d3 1/2 Age (Child) | d4 1/2 Survived (No)`. The asterisk marks
+which dimension the slice keys control. The original `dimnames` provide the
+row, column and slice labels.
+
+| Key | Action |
+| --- | --- |
+| `,` / `.` | Previous / next position in the selected dimension |
+| `d` / `D` | Select the next / previous dimension beyond rows and columns |
+| `<` / `>` | Jump to the first / last position in the selected dimension |
+| `h` / `l` | Pan the columns |
+| `[` / `]` | Previous / next row batch |
+| `s` / `S` | Sort by the first visible column |
+| `/` / `f` | Filter across all columns / the first visible column |
+| `m` | Toggle column profiles |
+
+Sorting, filtering and profiles use the current slice only. Moving to a
+new slice retains the filter and sorting choices but invalidates their results
+and returns to the first row batch. Arrays of any rank of three or more are
+supported, including ordinary list arrays with safe cell summaries. List-array
+cells remain accessible in Children. One-dimensional arrays use a named vector
+preview; two-dimensional arrays use the ordinary matrix viewer. Zero-sized
+dimensions display empty rows or columns, or an explicit no-slices message.
+In a basic console, `:view` shows the first slice without interactive navigation.
+The ordinary bounded `preview_object()` output also shows the first slice of a
+multidimensional array, including its shape and coordinates.
+
+Slice navigation uses R's column-major storage offsets, without extracting or
+copying entire planes on each move. Only the displayed rows and columns are
+formatted. Sorting and filtering can still be expensive for a large slice;
+large searches remain deferred until Enter. No array values are modified.
 
 ### Navigating object structure
 
@@ -1026,8 +1127,9 @@ leaves**, including numeric, character and logical columns, factors and Dates.
 Opening a data-frame column shows its values directly; <kbd>Enter</kbd> or Right does
 not create an element child or another `[[1]]` breadcrumb. Long atomic-vector
 previews use bounded `[` / `]` batches, with Home/End and continued <kbd>Up</kbd>/<kbd>Down</kbd>
-navigation. Matrices and arrays also remain value previews. Attributes stay
-available through their tab. List columns retain structural navigation into
+navigation. Matrices and arrays also open as value previews, with multidimensional
+arrays shown slice by slice. Attributes stay available through their tab.
+List arrays retain structural children. List columns retain structural navigation into
 their list elements; any atomic value reached there is again a leaf.
 
 The explorer does not call arbitrary custom print, format, subset or str
@@ -1211,7 +1313,12 @@ currently visible cells; scroll first to reach other retained content.
 Native Windows uses the Unicode system clipboard. Linux uses `wl-copy` /
 `wl-paste` on Wayland, or `xclip` / `xsel` on X11 when installed. WSL can use
 PowerShell's clipboard commands; macOS uses `pbcopy` / `pbpaste`. Helpers have
-a short timeout, and large pasted text is checked against the input limit.
+a short timeout. Explicit reads, including the native Windows Unicode read,
+run in a separate process with a two-second timeout. This adds subprocess
+startup overhead only for explicit clipboard access, and prevents a slow or
+unresponsive clipboard owner from indefinitely blocking the editor. Terminal
+bracketed paste does not use this helper. Large pasted text is checked against
+the input limit.
 
 If there is no system clipboard helper, Prism retains a session copy and can
 send an OSC 52 copy request to a supporting terminal. A terminal can reject
@@ -1415,6 +1522,16 @@ validation record in the source repository before publishing a release.
 
 # New in the 0.7 development version
 
+## Numbered input and recall
+
+Prompts display a session-local number, for example `[12] r> x <- 41`.
+Enter `:recall 12` to stage the complete expression for editing. Multiline
+expressions share one number; continuation rows are aligned without a second
+number. `:history` uses the same IDs even after filtering or repeated commands.
+IDs are never reassigned during a session. The last `history_limit` submissions
+are recallable; older numbers expire. Blank and cancelled drafts do not advance
+the number. Arrow-key history and the saved history format are unchanged.
+
 ## Shared editing
 
 The REPL, `:edit` and `:open` share a bounded undo journal. Ctrl+Z reverses the
@@ -1493,7 +1610,29 @@ report the location of a recovery copy. Save is not an undoable filesystem actio
 Alias: `:im`. Literal paths are accepted, including Windows backslashes and
 unquoted spaces. Quote paths whose directory names contain a recognized file
 extension followed by whitespace, or when otherwise ambiguous. Separate quoted
-paths with spaces; pasted newlines also separate paths. File readers receive
+paths with spaces; pasted newlines also separate paths (including CRLF and
+blank lines). For example, copy these three lines to the clipboard:
+
+```text
+C:\Data with spaces\survey.xlsx
+"C:\Data\results.dta"
+/tmp/notes.txt
+```
+
+Type `:import` (or `:im`) and press Enter to open a paste-ready draft.
+Paste the paths with your terminal's paste shortcut or Alt+V, review them,
+and press Enter to import. With a slash command prefix, use `/im`.
+Opening this draft does not access the clipboard. If you want Prism to
+read the clipboard explicitly and stage all its text at once, use
+`:import clipboard` (or `:im c`). The former `:import --clipboard` spelling
+still works. Explicit reads run in a separate process with a
+two-second timeout; a failed read does not execute or insert anything.
+Alternatively, type `:import` followed by the paths in the same draft,
+using Ctrl+J to insert newlines. In basic console mode, enter path lines
+and finish with a blank line; enter `clipboard` or `c` instead to stage the
+clipboard immediately. Quoted arguments remain literal paths.
+The path list is parsed
+and preflighted as a batch; paths are not evaluated as R code. File readers receive
 literal strings, never shell commands or parsed path expressions. For the first
 example the generated expression is equivalent to:
 
@@ -1529,8 +1668,17 @@ some_file.xlsx[[1L]]
 some_file.xlsx[["Sheet 2"]]  # if this sheet exists
 ```
 
-Object names retain filename extensions and are made syntactically valid. Name
-collisions receive numeric suffixes rather than overwriting existing bindings.
+Object names preserve the exact basename, including the extension, spaces,
+punctuation, case and Unicode characters. Non-syntactic names are enclosed in
+backticks in the generated R code, e.g.:
+
+```r
+`2026 survey-data.csv` <- data.table::fread(file = "C:/Data/2026 survey-data.csv", data.table = TRUE)
+`2026 survey-data.csv`[1:5]
+```
+
+Name collisions still receive numeric suffixes (e.g. `2026 survey-data.csv.1`)
+rather than overwriting existing bindings.
 All paths and reader availability are checked before evaluation. The generated
 code is printed, then executed in the current workspace. Reader packages are
 optional, loaded only when explicitly importing, and never installed automatically.
@@ -1581,8 +1729,9 @@ Reader reference documentation: [openxlsx2](https://janmarvin.github.io/openxlsx
 
 ## Table exploration
 
-Open a data frame, data.table or matrix with `:view object`, then enter its
-Preview tab. Existing paging and structural browsing remain available.
+Open a data frame, data.table, matrix or array with `:view object`, then enter
+its Preview tab (matrices and arrays start there). Existing paging and structural
+browsing remain available.
 
 | Key | Action |
 | --- | --- |
@@ -1606,6 +1755,20 @@ rather than scanning the table after each character. Sorting uses base R's
 compiled radix ordering and retains its row-index result. Profiles are computed
 on demand and cached. Navigation formats only the current page; no table-wide
 formatted copy is retained.
+
+### Multidimensional array slices
+
+An array with three or more dimensions opens as a two-dimensional matrix of its
+first two dimensions, with a slice heading for all remaining dimensions. Press
+`,` / `.` to change position in the selected dimension, `d` / `D` to select the
+next / previous extra dimension, or `<` / `>` to jump to its first / last value.
+For example, assign `cube <- datasets::Titanic`, then use `:view cube` to
+browse Age and Survived independently.
+Rows, columns and slice coordinates use available dimension names and labels.
+Existing table operations apply within the current slice; settings carry over
+but caches are invalidated when changing slices. Only the visible cells are
+formatted. Ordinary list arrays also support the slice view, with short cell
+summaries and their original Children tab. See [the array viewer reference](#multidimensional-arrays).
 
 ## Regression models
 

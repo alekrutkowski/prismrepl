@@ -81,6 +81,22 @@ test_that("viewer navigation honors remapped and disabled common bindings", {
   expect_match(.viewer_caption(c("very long optional detail", "F2 keys", "q close"), 20L),
                "q close$", perl = TRUE)
 })
+test_that("viewer maps the native Shift+Tab event to backward view navigation", {
+  event <- list(type = "key", key = "tab", text = "", modifiers = "shift")
+  cfg <- repl_config(color = FALSE, settings_file = NULL)
+  expect_identical(.key_action(event, cfg), "complete_previous")
+  expect_identical(.viewer_action(event, cfg), "backtab")
+  event$modifiers <- character()
+  expect_identical(.viewer_action(event, cfg), "tab")
+  cfg <- repl_config(color = FALSE, settings_file = NULL,
+    keybindings = list(complete_previous = "F5"))
+  event$modifiers <- "shift"
+  expect_identical(.viewer_action(event, cfg), "")
+  event$key <- "f5"
+  event$modifiers <- character()
+  expect_identical(.viewer_action(event, cfg), "backtab")
+})
+
 test_that("blank-space clicks do not select a last batch row", {
   events <- list(
     list(type = "mouse", key = "left", button = "left", action = "press", x = 3L, y = 8L,

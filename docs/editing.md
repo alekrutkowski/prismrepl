@@ -27,6 +27,8 @@ text without executing it; review pasted code before pressing <kbd>Enter</kbd>.
 | <kbd>Ctrl+A</kbd> / <kbd>Ctrl+E</kbd>        | Move to the beginning / end of the expression             |
 | <kbd>Ctrl+K</kbd> / <kbd>Ctrl+U</kbd>        | Cut to line end / line start                              |
 | <kbd>Ctrl+W</kbd> / <kbd>Alt+Y</kbd>         | Cut previous word / reinsert the last cut                 |
+| <kbd>Alt+U</kbd>                            | Clear the entire draft (undo with Ctrl+Z)                 |
+| <kbd>Alt+V</kbd> / <kbd>Ctrl+V</kbd>        | Insert clipboard text without submitting                  |
 | <kbd>Ctrl+Z</kbd> / <kbd>Ctrl+Y</kbd>        | Undo / redo the current text buffer                       |
 | <kbd>F4</kbd>                                | Reindent the current R buffer                            |
 | <kbd>Ctrl+C</kbd>                            | Cancel pending input; during evaluation, interrupt R      |
@@ -47,6 +49,34 @@ cursor position. Opening the cheatsheet does not submit the expression.
 `:bind ACTION ` command for editing. The `max_paste` and `max_lines` settings
 bound the entire editable expression, including typing, completion, recall and
 paste. A rejected insertion preserves the previous buffer and explains why.
+
+### Long input and clipboard
+
+Both native layouts soft-wrap long logical lines, with a viewport that follows
+the cursor. Up and Down move between visual rows; Home and End move to the
+start and end of the logical line, and Ctrl+A/Ctrl+E go to the ends of the draft.
+Wrapping never inserts line breaks into the source. There is no 4095-byte
+per-line limit in the native editor. The existing default limits are 100,000
+UTF-8 bytes and 2,000 logical lines per draft; raise them in `repl_config()`
+when necessary. The native paste buffer grows only as needed and rejects
+oversized bracketed pastes in full instead of accepting a partial command.
+
+Use Alt+U to clear all logical lines, even with the cursor in the middle.
+Ctrl+Z restores the cleared draft. Ctrl+U still cuts to the start of the
+current logical line, and Ctrl+C cancels the draft entirely.
+
+Alt+V (or Ctrl+V when the terminal forwards it) reads the system clipboard
+and inserts the text without submitting. `:paste` stages a new draft for
+approval. It works in basic mode too, bypassing the host's line reader for
+the clipboard text. On Linux, clipboard reading requires a supported provider
+(`wl-paste`, `xclip`, `xsel`) or Prism's internal copied selection; it is bounded
+by the configured byte limit and an additional 8 MiB clipboard safety cap.
+For WSL or a remote terminal without a clipboard provider, use native
+bracketed paste when supported, or source a saved file. Unbracketed host paste
+may send embedded newlines as Enter keystrokes; use explicit clipboard staging
+when pasting several lines in an environment that does not distinguish paste
+from typing. The basic host line reader itself is not replaced.
+
 
 ### Function help at the cursor
 
@@ -140,14 +170,32 @@ name completion to local package archives.
 
 ### History, including console commands
 
-Every nonempty submitted expression and colon command enters history, including
-commands that report an error. Choosing a palette item alone does not enter it
-in history; it becomes an entry when you submit it. Repeating an identical entry
-moves it to the newest position, within the configured history limit.
+Each input prompt shows its session-local history number in square brackets:
 
-`:history` opens the numbered list; `:history theme` filters it. `:recall 12`
-places entry 12 back in the editor. It does not run it. <kbd>Ctrl+R</kbd> searches complete
-entries, including multiline R expressions and commands such as `:source`.
+```text
+[1] r> x <- 41
+[2] r> x + 1
+[1] 42
+[3] r> result <- sum(
+    +    1, 2, 3
+    +  )
+[4] r> :recall 2
+[5] r> x + 1
+```
+
+`:recall 2` stages the complete source of submission 2 for editing; press
+Enter to run it. `:history` shows the same numbers, and `:history theme`
+filters the list without renumbering. Numbers are assigned to complete
+submitted expressions (including console commands and errors), not to
+individual logical or wrapped rows. Empty and cancelled drafts do not consume
+a number. The displayed prefix is never included in the R expression.
+
+Numbered recall retains the most recent `history_limit` submissions, including
+repeated commands. Numbers never change or identify a different expression
+within a session; an expired number reports an error. Repeating an expression
+gets a new number. Arrow-key navigation, Ctrl+R search and persisted history
+retain their existing deduplication behavior. On restart, restored history is
+numbered from 1, and new submissions continue after it.
 
 History is kept in memory by default. Opt into a file if you want it across R
 sessions:
@@ -178,7 +226,7 @@ without staging anything. <kbd>Ctrl+U</kbd> clears the query. **<kbd>Tab</kbd> s
 logical groups and alphabetical order**, while retaining the selected command
 when possible. You can start with a filter, for example `:h package`.
 
-The table below is the complete reference for all 41 built-in commands. It uses
+The table below is the complete reference for all 45 built-in commands. It uses
 the default `:` prefix; substitute any supported prefix, such as `/help`. Aliases
 mean exactly the same thing as their full command names; collisions use two letters.
 
@@ -192,13 +240,17 @@ mean exactly the same thing as their full command names; collisions use two lett
 | `:objects [TEXT]`               | `:o`  | Workspace          | Explore workspace bindings, optionally filtering their names.                                                           |
 | `:view NAME`                    | `:v`  | Workspace          | Inspect an object's structure, values, attributes and slots.                                                            |
 | `:edit NAME`                    | `:ed` | Workspace          | Edit a function in a small editor; validate and save explicitly with <kbd>Ctrl+S</kbd>.                                 |
+| `:open PATH`                    | `:op` | Files              | Open or create an R script for editing. |
+| `:models NAME [NAME ...]`       | `:mo` | Workspace          | Inspect and compare regression models. |
 | `:rm [NAME ...]`                | `:r`  | Workspace          | Remove named objects, or select a batch interactively.                                                                  |
 | `:packages`                     | `:p`  | Packages           | List attached packages and loaded namespaces.                                                                           |
 | `:attach PACKAGE ...`           | `:a`  | Packages           | Attach installed packages in order with library(); stop at the first error. <kbd>Tab</kbd> completes each package name. |
 | `:detach [PACKAGE ...]`         | `:de` | Packages           | Detach named packages, or select a batch; retain namespaces.                                                            |
-| `:install PACKAGE ...\|ARCHIVE` | `:i`  | Packages           | Install repository packages or one local archive. Tab completes names or paths; --refresh refreshes the CRAN index.     |
+| `:install PACKAGE ... \| ARCHIVE \| refresh` | `:i`  | Packages           | Install repository packages or one local archive. Tab completes names or paths; `refresh` (or `:i r`) refreshes the CRAN index.     |
 | `:installgh USER/REPO`          | `:ig` | Packages           | Install a GitHub package with remotes::install_github(); no quotes needed.                                              |
 | `:files [PATH]`                 | `:f`  | Files              | Browse directories and preview text files; stage a source command for an R script.                                      |
+| `:import [PATH ... \| clipboard]`            | `:im` | Files              | Import paths on one or several lines; without paths, open a paste-ready draft; `clipboard` (or `:im c`) stages clipboard paths. |
+| `:paste`                        | `:pa` | History and errors | Stage complete clipboard text for review. |
 | `:source PATH`                  | `:so` | Files              | Run an R script in this workspace. Unquoted path spaces and single backslashes are preserved.                           |
 | `:cd [PATH]`                    | `:c`  | Files              | Change working directory; with no path, show the current directory like :pwd.                                           |
 | `:pwd`                          | `:pw` | Files              | Show the current working directory.                                                                                     |

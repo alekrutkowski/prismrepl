@@ -175,7 +175,12 @@ currently visible cells; scroll first to reach other retained content.
 Native Windows uses the Unicode system clipboard. Linux uses `wl-copy` /
 `wl-paste` on Wayland, or `xclip` / `xsel` on X11 when installed. WSL can use
 PowerShell's clipboard commands; macOS uses `pbcopy` / `pbpaste`. Helpers have
-a short timeout, and large pasted text is checked against the input limit.
+a short timeout. Explicit reads, including the native Windows Unicode read,
+run in a separate process with a two-second timeout. This adds subprocess
+startup overhead only for explicit clipboard access, and prevents a slow or
+unresponsive clipboard owner from indefinitely blocking the editor. Terminal
+bracketed paste does not use this helper. Large pasted text is checked against
+the input limit.
 
 If there is no system clipboard helper, Prism retains a session copy and can
 send an OSC 52 copy request to a supporting terminal. A terminal can reject

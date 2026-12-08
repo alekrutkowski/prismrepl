@@ -1,14 +1,18 @@
 #' Open the native terminal backend
 #' @param mouse Whether to request click, drag, and wheel events for this handle.
+#' @param max_paste Maximum bytes accepted in a single bracketed paste.
 #' @return An external pointer, or `NULL` when the terminal is unsupported.
 #' @keywords internal
 #' @noRd
-term_open <- function(mouse = FALSE) {
+term_open <- function(mouse = FALSE, max_paste = 100000L) {
   stopifnot("mouse must be one non-missing logical" =
               is.logical(mouse) && length(mouse) == 1L && !is.na(mouse))
+  stopifnot("max_paste must be a positive integer" = is.numeric(max_paste) &&
+    length(max_paste) == 1L && is.finite(max_paste) && max_paste >= 1L &&
+    max_paste <= .Machine$integer.max && max_paste == trunc(max_paste))
   handle <- .Call(C_term_open, function(pointer) {
     try(term_close(pointer), silent = TRUE)
-  }, mouse)
+  }, mouse, as.integer(max_paste))
   stopifnot("terminal handle must be NULL or an external pointer" =
               is.null(handle) || typeof(handle) == "externalptr")
   handle

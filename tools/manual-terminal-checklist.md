@@ -87,6 +87,11 @@ does not establish every terminal emulator's behavior.
 - Click a palette command; drag its description instead and confirm no command
   is activated. Test Ctrl-drag rectangular selection and right-click paste.
 - Confirm :h and other colon commands appear in Up/Ctrl+R/:history recall.
+- Check that each submitted expression has a visible `[N] r>` prompt, that
+  multiline continuations share that number, and that `:recall N` stages the
+  complete expression. Check repeated submissions, cancellation and blank input;
+  use a small history_limit to check that expired numbers never recall different
+  code. Repeat in fullscreen, inline and basic mode.
 - Open numeric, character, factor and Date columns of a data frame. Values must
   appear directly in Preview; repeated Enter/Right must leave the path fixed.
   Page through a long vector with [/] and return with Left. Drill through a

@@ -10,6 +10,6 @@ test_stale_filename_and_description_metadata_are_rejected (__main__.SourceArchiv
 test_traversal_windows_paths_and_normalized_aliases_are_rejected (__main__.SourceArchiveTests.test_traversal_windows_paths_and_normalized_aliases_are_rejected) ... ok
 
 ----------------------------------------------------------------------
-Ran 10 tests in 1.476s
+Ran 10 tests in 1.873s
 
 OK

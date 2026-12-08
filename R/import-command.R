@@ -18,33 +18,37 @@
 #' @noRd
 .import_paths <- function(text) {
   stopifnot("paste at least one local data file path" = .is_text(text))
-  rest <- trimws(text)
   ext <- paste(c(names(.import_readers()), "qs"), collapse = "|")
   suffix <- paste0("(?i)\\.(?:", ext, ")(?:\\.(?:gz|bz2|xz))?(?=[[:space:]]|$)")
-  paths <- character()
-  while (nzchar(rest)) {
-    first <- substr(rest, 1L, 1L)
-    if (first %in% c('"', "'", "`")) {
-      end <- regexpr(first, substring(rest, 2L), fixed = TRUE)[[1L]]
-      stopifnot("unclosed quoted import path" = end > 0L)
-      end <- end + 1L
-      path <- substr(rest, 2L, end - 1L)
-      stopifnot("separate quoted paths with whitespace" = end == nchar(rest) ||
-        grepl("^[[:space:]]", substring(rest, end + 1L)))
-    } else {
-      # Unquoted spaces are accepted until the first recognized suffix.
-      # A path containing such a suffix inside a directory must be quoted.
-      line <- sub("[\r\n][\\s\\S]*$", "", rest, perl = TRUE)
-      match <- regexpr(suffix, line, perl = TRUE)
-      end <- if (match[[1L]] > 0L) match[[1L]] + attr(match, "match.length") - 1L else nchar(line)
-      path <- substr(rest, 1L, end)
+  lines <- trimws(strsplit(gsub("\r\n?", "\n", text), "\n", fixed = TRUE)[[1L]])
+  lines <- lines[nzchar(lines)]
+  split_line <- function(rest) {
+    paths <- character()
+    while (nzchar(rest)) {
+      first <- substr(rest, 1L, 1L)
+      if (first %in% c('"', "'", "`")) {
+        end <- regexpr(first, substring(rest, 2L), fixed = TRUE)[[1L]]
+        stopifnot("unclosed quoted import path" = end > 0L)
+        end <- end + 1L
+        path <- substr(rest, 2L, end - 1L)
+        stopifnot("separate quoted paths with whitespace" = end == nchar(rest) ||
+          grepl("^[[:space:]]", substring(rest, end + 1L)))
+      } else {
+        # Keep spaces within a path. Multiple unquoted paths on one line
+        # are split at a recognized suffix; quote ambiguous filenames.
+        match <- regexpr(suffix, rest, perl = TRUE)
+        end <- if (match[[1L]] > 0L) match[[1L]] + attr(match, "match.length") - 1L else nchar(rest)
+        path <- substr(rest, 1L, end)
+      }
+      stopifnot("file paths must be nonempty and contain no control characters" = .is_text(path) &&
+        !stringi::stri_detect_regex(path, "\\p{Cc}"))
+      paths <- c(paths, path)
+      rest <- trimws(substring(rest, end + 1L))
     }
-    stopifnot("file paths must be nonempty and contain no control characters" = .is_text(path) &&
-      !stringi::stri_detect_regex(path, "\\p{Cc}"))
-    paths <- c(paths, path)
-    rest <- trimws(substring(rest, end + 1L))
+    paths
   }
-  stopifnot("import must identify at least one path" = length(paths) > 0L)
+  paths <- unlist(lapply(lines, split_line), use.names = FALSE)
+  stopifnot("import must identify at least one path" = is.character(paths) && length(paths) > 0L)
   paths
 }
 
@@ -71,7 +75,7 @@
     stop("Decompress this file first: ", name, call. = FALSE)
   if (compressed && suffix == "xz" && extension %in% c("csv", "tsv", "tab", "psv"))
     stop("Decompress .xz delimited files first.", call. = FALSE)
-  list(path = path, name = make.names(name), extension = extension,
+  list(path = path, name = name, extension = extension,
     reader = unname(readers[[extension]]), compressed = compressed)
 }
 
@@ -155,8 +159,19 @@
   # Refuse to overwrite even if a package load hook created a binding.
   stopifnot("a destination binding already exists; retry the import" =
     !any(vapply(plan$names, exists, logical(1L), envir = envir, inherits = FALSE)))
-  code <- vapply(plan$calls, function(call) paste(deparse(call, width.cutoff = 100L), collapse = "\n"), character(1L))
+  code <- vapply(plan$calls, function(call) paste(deparse(call, width.cutoff = 100L, backtick = TRUE), collapse = "\n"), character(1L))
   .emit(code, "output", state$config)
   call <- if (length(plan$calls) == 1L) plan$calls[[1L]] else as.call(c(list(as.name("{")), plan$calls))
   .command_evaluate(call, state, envir)
+}
+
+#' Prepare a paste-ready import command without consulting the clipboard.
+#' @param config Console configuration.
+#' @return A command draft using the preferred prefix.
+#' @noRd
+.import_draft <- function(config) {
+  stopifnot("config must be a configuration" = inherits(config, "prismrepl_config"))
+  out <- paste0(.command_prefix(config), "import ")
+  stopifnot("input limit is too small to stage an import" = nchar(out, type = "bytes") <= config$max_paste)
+  out
 }

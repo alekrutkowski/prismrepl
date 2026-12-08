@@ -16,11 +16,12 @@
     c("packages", ":packages", "p", "Packages", "List attached packages and loaded namespaces.", ":packages"),
     c("attach", ":attach PACKAGE ...", "a", "Packages", "Attach installed packages in order with library(); stop at the first error. Tab completes each package name.", ":attach "),
     c("detach", ":detach [PACKAGE ...]", "de", "Packages", "Detach named packages, or select a batch; retain namespaces.", ":detach "),
-    c("install", ":install PACKAGE ... | ARCHIVE", "i", "Packages", "Install repository packages or one local package archive. Tab completes names or paths; --refresh refreshes the CRAN index.", ":install "),
+    c("install", ":install PACKAGE ... | ARCHIVE | refresh", "i", "Packages", "Install repository packages or one local package archive. Tab completes names or paths; :install refresh (or :i r) refreshes the CRAN index.", ":install "),
     c("installgh", ":installgh USER/REPO", "ig", "Packages", "Install a GitHub package with remotes::install_github(); no quotes needed.", ":installgh "),
     c("files", ":files [PATH]", "f", "Files", "Browse directories and preview text files; stage a source command for an R script.", ":files "),
     c("open", ":open PATH", "op", "Files", "Open or create an R script in the lightweight editor.", ":open "),
-    c("import", ":import PATH [PATH ...]", "im", "Files", "Import pasted local data paths using format-specific readers; keep filename extensions in object names.", ":import "),
+    c("import", ":import [PATH ... | clipboard]", "im", "Files", "Import local data paths; without paths, open a paste-ready draft. Use :import clipboard or :im c to stage clipboard text.", ":import "),
+    c("paste", ":paste", "pa", "History and errors", "Place complete clipboard text in the editor for review, bypassing host console line limits.", ":paste"),
     c("source", ":source PATH", "so", "Files", "Run an R script in this workspace. Unquoted path spaces and single backslashes are preserved.", ":source "),
     c("cd", ":cd [PATH]", "c", "Files", "Change working directory; with no path, show the current directory like :pwd.", ":cd "),
     c("pwd", ":pwd", "pw", "Files", "Show the current working directory.", ":pwd"),
@@ -79,6 +80,28 @@
   out
 }
 
+#' Map Literal Built-In Subcommands to Their Canonical Names
+#' @param command Canonical command identifier.
+#' @return Named character vector of accepted spellings and canonical names.
+#' @noRd
+.command_subcommands <- function(command) {
+  switch(command,
+    import = c(clipboard = "clipboard", c = "clipboard", "--clipboard" = "clipboard"),
+    install = c(refresh = "refresh", r = "refresh", "--refresh" = "refresh"),
+    character())
+}
+
+#' Recognize an Exact, Unquoted, Standalone Subcommand
+#' @param command Canonical command identifier.
+#' @param raw Literal command remainder, before tokenization or unquoting.
+#' @return Canonical subcommand name, or NULL for ordinary arguments.
+#' @noRd
+.command_subcommand <- function(command, raw) {
+  options <- .command_subcommands(command)
+  index <- match(trimws(raw), names(options))
+  if (is.na(index)) NULL else unname(options[[index]])
+}
+
 #' Parse a Console Command Without Interpreting Path Escapes
 #' @param text One command string.
 #' @param commands_file Custom registry path, or NULL for session-only commands.
@@ -88,6 +111,7 @@
   stopifnot("text must be a nonempty command" = .is_text(text))
   stopifnot("use a supported prefix followed by a command name" = .is_command_input(text))
   input <- paste0(":", substring(trimws(text, which = "left"), 2L))
+  input <- sub("^:(import|im)(?=[\r\n])", ":\\1 ", input, ignore.case = TRUE, perl = TRUE)
   match <- regexec("^:([[:alpha:]][[:alnum:]_-]*)(?:[[:blank:]]+([\\s\\S]*))?$", input, perl = TRUE)
   parts <- regmatches(input, match)[[1L]]
   stopifnot("use a supported prefix followed by a command name" = length(parts) >= 2L)

@@ -46,17 +46,17 @@ test_that("real import commands use the requested workspace and never overwrite 
   writeLines(c("one", "", "two"), paths[[1L]])
   saveRDS(list(x = 1:3), paths[[2L]])
   e <- new.env(parent = baseenv())
-  assign("data.file.txt", "keep", e)
+  assign("data file.txt", "keep", e)
   state <- new.env(parent = emptyenv())
   state$config <- repl_config(color = FALSE, settings_file = NULL)
   state$last <- state$last_error <- NULL
   command <- paste(":im", paste(sprintf('"%s"', paths), collapse = " "))
   invisible(capture.output(.repl_command(command, state, e)))
-  expect_identical(e$data.file.txt, "keep")
-  expect_identical(e$data.file.txt.1, c("one", "", "two"))
+  expect_identical(e$`data file.txt`, "keep")
+  expect_identical(e$`data file.txt.1`, c("one", "", "two"))
   expect_identical(e$data.rds, list(x = 1:3))
   expect_identical(e$.Last.value, e$data.rds)
-  expect_setequal(ls(e, all.names = TRUE), c(".Last.value", "data.file.txt", "data.file.txt.1", "data.rds"))
+  expect_setequal(ls(e, all.names = TRUE), c(".Last.value", "data file.txt", "data file.txt.1", "data.rds"))
   before <- ls(e, all.names = TRUE)
   expect_error(.repl_command(paste0(':import "', paths[[1L]], '" "', file.path(d, "missing.txt"), '"'), state, e), "not found")
   expect_identical(ls(e, all.names = TRUE), before)
@@ -206,22 +206,22 @@ test_that("Excel command imports multiple workbooks without overwriting or leaki
   openxlsx2::write_xlsx(list(First = data.frame(x = 1:2), Second = data.frame(y = 3:4)), paths[[1L]])
   openxlsx2::write_xlsx(list(Only = data.frame(z = 5:6)), paths[[2L]])
   e <- new.env(parent = baseenv())
-  e$a.workbook.xlsx <- "keep"
+  e$`a workbook.xlsx` <- "keep"
   state <- new.env(parent = emptyenv())
   state$config <- repl_config(color = FALSE, settings_file = NULL)
   state$last <- state$last_error <- NULL
   command <- paste(":import", paste(sprintf('"%s"', paths), collapse = " "))
   invisible(capture.output(.repl_command(command, state, e)))
-  expect_identical(e$a.workbook.xlsx, "keep")
-  expect_identical(names(e$a.workbook.xlsx.1), c("First", "Second"))
-  expect_equal(e$a.workbook.xlsx.1$Second$y, 3:4)
+  expect_identical(e$`a workbook.xlsx`, "keep")
+  expect_identical(names(e$`a workbook.xlsx.1`), c("First", "Second"))
+  expect_equal(e$`a workbook.xlsx.1`$Second$y, 3:4)
   expect_identical(names(e$second.xlsx), "Only")
   expect_s3_class(e$second.xlsx$Only, "data.table")
   expect_equal(e$second.xlsx$Only$z, 5:6)
   # The normal evaluator retains the last assignment result in .Last.value.
   # All other workspace bindings must be exactly the requested destinations.
   expect_setequal(ls(e, all.names = TRUE),
-    c(".Last.value", "a.workbook.xlsx", "a.workbook.xlsx.1", "second.xlsx"))
+    c(".Last.value", "a workbook.xlsx", "a workbook.xlsx.1", "second.xlsx"))
   expect_identical(e$.Last.value, e$second.xlsx)
 })
 
@@ -321,4 +321,44 @@ test_that("XLSM imports a genuine sample when the installed openxlsx2 includes o
     if (is.null(expected)) expect_equal(dim(got[[sheet]]), c(0L, 0L)) else
       expect_equal(got[[sheet]], data.table::as.data.table(expected))
   }
+})
+
+test_that("imports preserve exact basenames including non-syntactic names", {
+  # Names are also retained when a file is compressed and its extension is uppercase.
+  names <- c("my  data.TXT", "2026-Q4 data.rds", "caf\u00e9-\u754c.txt",
+    "it's data.txt", "literal`tick.txt", "more data.csv.gz", ".hidden.txt")
+  paths <- paste0("C:/Data/", names)
+  plan <- .import_plan(paste(sprintf('"%s"', paths), collapse = "\n"))
+  expect_identical(plan$names, names)
+  expect_identical(vapply(plan$calls, function(call) as.character(call[[2L]]), character(1L)), names)
+  for (i in seq_along(names)) {
+    code <- paste(deparse(plan$calls[[i]], backtick = TRUE), collapse = "\n")
+    expect_identical(as.character(parse(text = code)[[1L]][[2L]]), names[[i]])
+    if (make.names(names[[i]]) != names[[i]]) expect_true(startsWith(code, "`"))
+  }
+  collision <- .import_plan('"C:/one/data file.txt" "C:/two/data file.txt"',
+    c("data file.txt", "data file.txt.1", "data.file.txt"))
+  expect_identical(collision$names, c("data file.txt.2", "data file.txt.3"))
+  # A formerly sanitized name must not count as a collision with the exact basename.
+  expect_identical(.import_plan('"data file.txt"', "data.file.txt")$names, "data file.txt")
+  expect_identical(.command_parse('/view `data file.txt`', NULL)$args, "data file.txt")
+})
+
+test_that("exact filename bindings survive the real evaluator and generated code", {
+  d <- withr::local_tempdir()
+  filenames <- c("2026-Q4 data.txt", "caf\u00e9-\u754c.txt", "it's data.txt", "literal`tick.txt")
+  paths <- file.path(d, filenames)
+  invisible(Map(function(path, i) writeLines(as.character(i), path), paths, seq_along(paths)))
+  e <- new.env(parent = baseenv()); state <- new.env(parent = emptyenv())
+  state$config <- repl_config(color = FALSE, settings_file = NULL, commands_file = NULL, command_prefix = "/")
+  state$last <- state$last_error <- NULL
+  output <- capture.output(.repl_command(paste0("/im\n", paste(sprintf('"%s"', paths), collapse = "\n")), state, e))
+  expect_null(state$last$error)
+  expect_setequal(ls(e, all.names = TRUE), c(filenames, ".Last.value"))
+  expect_identical(unname(mget(filenames, e, inherits = FALSE)), as.list(as.character(seq_along(paths))))
+  expect_identical(e$.Last.value, as.character(length(paths)))
+  expect_true(any(grepl("`2026-Q4 data.txt` <-", output, fixed = TRUE)))
+  # The data remains available through ordinary R backtick syntax and completion.
+  expect_identical(eval(quote(`2026-Q4 data.txt`), e), "1")
+  expect_identical(.completion_name("2026-Q4 data.txt"), "`2026-Q4 data.txt`")
 })

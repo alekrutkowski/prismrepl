@@ -1,9 +1,10 @@
 test_closed_input_and_incomplete_reopen_never_count_as_ready (__main__.PromptReadinessTests.test_closed_input_and_incomplete_reopen_never_count_as_ready) ... ok
+test_numbered_prompt_rejects_missing_number_and_unrelated_text (__main__.PromptReadinessTests.test_numbered_prompt_rejects_missing_number_and_unrelated_text) ... ok
 test_parent_repaint_does_not_mean_the_selected_command_finished (__main__.PromptReadinessTests.test_parent_repaint_does_not_mean_the_selected_command_finished) ... ok
 test_pending_text_does_not_count_as_an_empty_prompt (__main__.PromptReadinessTests.test_pending_text_does_not_count_as_an_empty_prompt) ... ok
 test_staged_prompt_must_match_the_complete_expected_text (__main__.PromptReadinessTests.test_staged_prompt_must_match_the_complete_expected_text) ... ok
 
 ----------------------------------------------------------------------
-Ran 4 tests in 0.008s
+Ran 5 tests in 0.008s
 
 OK

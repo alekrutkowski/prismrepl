@@ -337,7 +337,7 @@
   downloading <- is.environment(.package_index$worker)
   status <- if (downloading) "Updating CRAN package names in the background; press Tab again shortly." else
     if (isTRUE(.package_index$failed)) paste0("CRAN index unavailable", if (!is.null(cached)) "; using cached names" else "",
-      ". Use :install --refresh to retry.") else if (is.null(cached)) "No cached CRAN package index." else ""
+      ". Use :install refresh to retry.") else if (is.null(cached)) "No cached CRAN package index." else ""
   out <- list(names = if (is.null(cached)) character() else cached$names, status = status)
   stopifnot("CRAN completion must return names and status" = is.character(out$names) &&
               !anyNA(out$names) && is.character(out$status) && length(out$status) == 1L)
@@ -410,7 +410,8 @@
   head <- substring(before, leading + 1L)
   prefix <- substr(head, 1L, 1L)
   catalog <- .command_catalog(commands_file, prefix)
-  delimiter <- regexpr("[[:blank:]]+", head)
+  delimiter <- regexpr(if (grepl("^.(import|im)([[:space:]]|$)", head, ignore.case = TRUE))
+    "[[:space:]]+" else "[[:blank:]]+", head)
   if (delimiter[[1L]] < 0L) {
     token <- tolower(substring(head, 2L))
     pool <- c(catalog$id, catalog$alias[nzchar(catalog$alias)])
@@ -433,6 +434,14 @@
   found <- stringi::stri_locate_last_regex(args, "[^[:blank:]]+$")
   start <- if (is.na(found[[1L]])) cursor else offset + found[[1L]] - 1L
   token <- substr(before, start + 1L, cursor)
+  # Subcommands are standalone, unquoted arguments. Advertise the canonical
+  # spelling, but still complete an explicitly typed legacy -- prefix.
+  subcommands <- .command_subcommands(command)
+  choices <- if (length(subcommands) && identical(args, token)) {
+    if (startsWith(token, "--")) {
+      names(subcommands)[startsWith(names(subcommands), "--")]
+    } else unique(unname(subcommands))
+  } else character()
   note <- ""
   pool <- switch(command,
     prefix = c(unname(repl_command_prefixes()), names(repl_command_prefixes())),
@@ -442,7 +451,15 @@
     install = {
       index <- .cran_package_names()
       note <- .command_text(index$status, prefix)
-      c(index$names, "--refresh")
+      # A package with a reserved subcommand name remains accessible by
+      # quoting its name (or listing it with other packages).
+      packages <- index$names
+      if (identical(args, token)) {
+        reserved <- intersect(packages, names(subcommands))
+        if (length(reserved))
+          packages <- c(packages[!packages %in% reserved], paste0('"', reserved, '"'))
+      }
+      c(packages, choices)
     },
     detach = sub("^package:", "", search()[startsWith(search(), "package:")]),
     view = ls(envir, all.names = TRUE), models = ls(envir, all.names = TRUE), objects = ls(envir, all.names = TRUE),
@@ -452,6 +469,7 @@
     rainbow = c("on", "off", "toggle"), autopair = c("on", "off", "toggle"),
     match = c("on", "off", "toggle"),
     ai = c(repl_ai_providers()$provider, "custom"),
+    import = choices,
     settings = "reset", explain = c("copy", "minimal"), pipe = c("|>", "%>%"),
     bind = c(names(.default_keybindings()), "reset"), unbind = names(.default_keybindings()), character())
   pool <- sort(unique(pool[!is.na(pool) & startsWith(tolower(pool), tolower(token))]))

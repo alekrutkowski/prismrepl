@@ -116,9 +116,51 @@ try {
     $session.Send('source(' + $quoted + ");`r")
     Wait-PrismText 'NATIVE_OUTPUT_GUARD_OK'
     Wait-PrismText ('NATIVE_FRAME_' + [char]0x6f22 + [char]0x5b57 + ' ' + [char]::ConvertFromUtf32(0x1f9ea))
-    Wait-PrismText 'r> '
+    Wait-PrismText '[1] r> '
     Wait-PrismCursorColor '#FFFFFF'
     Wait-PrismText 'R RAM:'
+    # The first command must open a paste-ready import draft even if the
+    # desktop clipboard is busy. Inject bracketed paste, not clipboard data.
+    $firstData = Join-Path $temporary '2026 first data.txt'
+    $secondData = Join-Path $temporary 'second-file.txt'
+    [IO.File]::WriteAllText($firstData, "first`n", [Text.ASCIIEncoding]::new())
+    [IO.File]::WriteAllText($secondData, "second`n", [Text.ASCIIEncoding]::new())
+    Send-PrismExpression '/im'
+    Wait-PrismText '[2] r> /import'
+    $paths = (ConvertTo-Json -InputObject ($firstData.Replace('\', '/')) -Compress) + "`n" +
+        (ConvertTo-Json -InputObject ($secondData.Replace('\', '/')) -Compress)
+    Send-PrismExpression $paths
+    Wait-PrismText '[3] r> '
+    Send-PrismExpression 'stopifnot(identical(`2026 first data.txt`, "first"), identical(`second-file.txt`, "second")); cat(paste0("FIRST_", "IMPORT_OK\n"))'
+    Wait-PrismText 'FIRST_IMPORT_OK'
+    Wait-PrismText '[4] r> '
+    Send-PrismExpression 'numbered_probe <- 1L'
+    Wait-PrismText '[5] r> '
+    Send-PrismExpression ':recall 4'
+    Wait-PrismText '[6] r> numbered_probe <- 1L'
+    $resumeOffset = $session.Snapshot().Length
+    $session.Send("`r")
+    Wait-PrismText '[7] r> ' $resumeOffset
+
+    # Verify a real multidimensional array view and its independent axes.
+    $arrayOffset = $session.Snapshot().Length
+    Send-PrismExpression 'cube_probe <- array(rep(c("plane_A1","plane_A2","plane_B1","plane_B2"),each=4L),c(2L,2L,2L,2L))'
+    Wait-PrismText '[8] r> ' $arrayOffset
+    $arrayOffset = $session.Snapshot().Length
+    Send-PrismExpression ':view cube_probe'
+    Wait-PrismText 'Slice: *d3 1/2' $arrayOffset
+    Wait-PrismText 'plane_A1' $arrayOffset
+    $arrayOffset = $session.Snapshot().Length
+    $session.Send('.')
+    Wait-PrismText 'Slice: *d3 2/2' $arrayOffset
+    Wait-PrismText 'plane_A2' $arrayOffset
+    $arrayOffset = $session.Snapshot().Length
+    $session.Send('d.')
+    Wait-PrismText 'Slice: *d4 2/2' $arrayOffset
+    Wait-PrismText 'plane_B2' $arrayOffset
+    $arrayOffset = $session.Snapshot().Length
+    $session.Send('q')
+    Wait-PrismText '[9] r> ' $arrayOffset
 
     # A shell program receives the ordinary terminal and quoted paths stay
     # intact. Generated output differs from the typed command to avoid an echo
@@ -220,6 +262,22 @@ try {
     Start-Sleep -Milliseconds 100
     $session.Send("`r")
     Wait-PrismText 'REDO_42' $journalOffset
+
+    # Verify a long single logical line really reaches R, including its tail.
+    $longOffset = $session.Snapshot().Length
+    $longCode = 'cat(paste0("LONG_", nchar("' + ('a' * 12000) + 'TAIL"), "\n"))'
+    $session.Send("$esc[200~" + $longCode + "$esc[201~")
+    Start-Sleep -Milliseconds 250
+    $session.Send("`r")
+    Wait-PrismText 'LONG_12004' $longOffset
+
+    # Clear all logical lines with Alt+U, then type a fresh expression.
+    $session.Send("$esc[200~" + "stop('must not run')`ninvalid(" + "$esc[201~")
+    Start-Sleep -Milliseconds 100
+    $session.Send($esc + 'u')
+    Start-Sleep -Milliseconds 100
+    Send-PrismExpression 'cat(paste0("CLEAR_", 42, "\n"))'
+    Wait-PrismText 'CLEAR_42'
 
     # Cancel an incomplete expression, then confirm the console remains usable.
     $session.Send('this_must_not_run(' + [char]3)

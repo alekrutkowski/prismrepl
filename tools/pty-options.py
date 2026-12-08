@@ -22,7 +22,7 @@ import termios
 import time
 import unicodedata
 
-from pty_support import terminal_snapshot
+from pty_support import matches_repl_prompt, terminal_snapshot
 
 
 source = Path(__file__).with_name("pty-fullscreen.py")
@@ -98,7 +98,7 @@ def wait_prompt(staged=""):
         # input reopens, enabling bracketed paste after the viewer disabled it.
         input_open = raw.rfind(b"\x1b[?2004h") > raw.rfind(b"\x1b[?2004l")
         return (model.text().splitlines()[0].lstrip().startswith("PRISM REPL") and
-                input_open and model.cursor_visible and line == ("r> " + staged).rstrip())
+                input_open and model.cursor_visible and matches_repl_prompt(line, staged))
     wait_until(ready, f"editable prompt {staged!r}")
 
 

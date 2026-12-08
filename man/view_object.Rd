@@ -23,7 +23,7 @@ view_object(
 
 \item{filter}{Initial literal, case-insensitive filter. It matches child names
 in structural views (an integer also selects an index) and values when an
-atomic object starts in Preview.}
+atomic object or ordinary array starts in Preview.}
 }
 \value{
 Initial prepared structural text invisibly.
@@ -34,7 +34,10 @@ dimensions, approximate size, and bounded child pages. Enter or Right opens
 a child; Left or Backspace returns to its parent. Tab switches children,
 preview, and attributes. \code{/} filters child names in structural views and
 underlying values in Preview. Table filters match rows across columns before
-bounded paging; original row identifiers are retained. \code{[} and \verb{]} change
+bounded paging; original row identifiers are retained. Arrays with three or
+more dimensions show a matrix slice: \code{,}/\code{.} move through the selected extra
+dimension, \code{d}/\code{D} select the dimension, and \code{<}/\code{>} jump to its ends.
+Sorting and filtering apply to the current slice. \code{[} and \verb{]} change
 batches. Enter keeps a filter; Escape restores the previous filter and position.
 Arrow and Page keys move the selection. Mouse clicks and the wheel are
 supported when enabled. F2 shows explorer shortcuts; \code{q} closes the viewer.

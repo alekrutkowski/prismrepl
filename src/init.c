@@ -4,7 +4,7 @@
 #include <R_ext/Rdynload.h>
 #include <R_ext/Visibility.h>
 
-extern SEXP C_term_open(SEXP, SEXP);
+extern SEXP C_term_open(SEXP, SEXP, SEXP);
 extern SEXP C_term_close(SEXP);
 extern SEXP C_term_read(SEXP, SEXP);
 extern SEXP C_term_reset(void);
@@ -23,7 +23,7 @@ extern SEXP C_clipboard_write(SEXP);
 extern SEXP C_process_memory(void);
 
 static const R_CallMethodDef call_methods[] = {
-    {"C_term_open", (DL_FUNC) &C_term_open, 2},
+    {"C_term_open", (DL_FUNC) &C_term_open, 3},
     {"C_term_close", (DL_FUNC) &C_term_close, 1},
     {"C_term_read", (DL_FUNC) &C_term_read, 2},
     {"C_term_reset", (DL_FUNC) &C_term_reset, 0},

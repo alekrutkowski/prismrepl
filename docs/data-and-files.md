@@ -60,8 +60,11 @@ On the first <kbd>Tab</kbd> after `:install`, Prism starts a background R proces
 the CRAN package names using R's `available.packages()`. The editor remains
 responsive and explains that the index is being prepared. Press <kbd>Tab</kbd> again
 shortly. The plain-text name cache is reused across sessions and refreshed after
-24 hours; cached names remain usable while it refreshes. `:install --refresh`
-retries or explicitly refreshes the index. No download happens merely from
+24 hours; cached names remain usable while it refreshes. `:install refresh`
+(or `:i r`) retries or explicitly refreshes the index. The former
+`:install --refresh` spelling still works. Subcommands are recognized only as
+standalone, unquoted arguments: use `:install "refresh"` to install a package
+with that literal name. No download happens merely from
 loading the package or constructing a configuration. Completion lists CRAN names;
 R's installer still decides compatibility, dependencies and binary availability.
 
@@ -353,6 +356,14 @@ change batches, and `s` toggles approximate sizes in structural views.
 <kbd>F2</kbd> explains the explorer keys. Large containers are inspected in bounded
 batches; size measurements are cached for visible records.
 
+In Children and Attributes, press `n` to switch to full-name mode. All
+names in the current batch retain their complete text. Use `h` and `l` to
+pan horizontally and `H` and `L` to jump to the beginning and far right of
+the batch. Up/Down, filtering, and opening a child still work normally.
+Press `n` again to restore the compact detail table. Unicode names are
+measured in display cells, and the original objects are unchanged. In the
+Preview tab, `h`/`l` still navigate data columns instead.
+
 ### Filtering preview values
 
 Open a data frame with `:view iris`, press <kbd>Tab</kbd> to select **Preview**, then press
@@ -377,10 +388,48 @@ its relevant values and can take longer than a redraw.
 
 Filters match safe value text before terminal-width clipping: full character
 values, factor labels, Date values and formatted numbers. Higher-dimensional
-atomic arrays use linear element indices. List-column cells use their short
-preview summaries; open a nested child to inspect its values in detail.
+arrays search the currently selected matrix slice, with row identifiers local
+to that slice. List-column and list-array cells use their short preview
+summaries; open a nested child to inspect its values in detail.
 Function, environment and S4 Preview filters search their bounded explanatory
 text. They do not evaluate bindings or call custom printing methods.
+
+### Multidimensional arrays
+
+Assign `cube <- datasets::Titanic`, then run `:view cube` to open the
+four-dimensional contingency table as a matrix slice, with the first dimension
+on rows and the second on columns. The heading gives
+the position, extent and available name of each remaining dimension, for
+example `Slice: *d3 1/2 Age (Child) | d4 1/2 Survived (No)`. The asterisk marks
+which dimension the slice keys control. The original `dimnames` provide the
+row, column and slice labels.
+
+| Key | Action |
+| --- | --- |
+| `,` / `.` | Previous / next position in the selected dimension |
+| `d` / `D` | Select the next / previous dimension beyond rows and columns |
+| `<` / `>` | Jump to the first / last position in the selected dimension |
+| `h` / `l` | Pan the columns |
+| `[` / `]` | Previous / next row batch |
+| `s` / `S` | Sort by the first visible column |
+| `/` / `f` | Filter across all columns / the first visible column |
+| `m` | Toggle column profiles |
+
+Sorting, filtering and profiles use the current slice only. Moving to a
+new slice retains the filter and sorting choices but invalidates their results
+and returns to the first row batch. Arrays of any rank of three or more are
+supported, including ordinary list arrays with safe cell summaries. List-array
+cells remain accessible in Children. One-dimensional arrays use a named vector
+preview; two-dimensional arrays use the ordinary matrix viewer. Zero-sized
+dimensions display empty rows or columns, or an explicit no-slices message.
+In a basic console, `:view` shows the first slice without interactive navigation.
+The ordinary bounded `preview_object()` output also shows the first slice of a
+multidimensional array, including its shape and coordinates.
+
+Slice navigation uses R's column-major storage offsets, without extracting or
+copying entire planes on each move. Only the displayed rows and columns are
+formatted. Sorting and filtering can still be expensive for a large slice;
+large searches remain deferred until Enter. No array values are modified.
 
 ### Navigating object structure
 
@@ -390,8 +439,9 @@ leaves**, including numeric, character and logical columns, factors and Dates.
 Opening a data-frame column shows its values directly; <kbd>Enter</kbd> or Right does
 not create an element child or another `[[1]]` breadcrumb. Long atomic-vector
 previews use bounded `[` / `]` batches, with Home/End and continued <kbd>Up</kbd>/<kbd>Down</kbd>
-navigation. Matrices and arrays also remain value previews. Attributes stay
-available through their tab. List columns retain structural navigation into
+navigation. Matrices and arrays also open as value previews, with multidimensional
+arrays shown slice by slice. Attributes stay available through their tab.
+List arrays retain structural children. List columns retain structural navigation into
 their list elements; any atomic value reached there is again a leaf.
 
 The explorer does not call arbitrary custom print, format, subset or str

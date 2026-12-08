@@ -113,6 +113,12 @@ try:
         'fixture$preview_frame <- data.frame(id=seq_len(260L),label=sprintf("entry_%03d",seq_len(260L))); '
         'fixture$preview_frame$label[c(245L,249L)] <- c("caf\\u00e9-target","caf\\u00e9-second"); '
         'fixture$preview_original <- serialize(fixture$preview_frame,NULL); '
+        'fixture$cube <- array(c(rep("plane_2025_base",4L),rep("plane_2026_base",4L),'
+        'rep("plane_2025_alt",4L),rep("plane_2026_alt",4L)),c(2L,2L,2L,2L),'
+        'dimnames=list(c("north","south"),c("x","y"),year=c("2025","2026"),scenario=c("base","alt"))); '
+        'fixture$cube_original <- serialize(fixture$cube,NULL); '
+        'fixture$list_cube <- array(list(1L,"alpha",list(a=2L),NULL,5L,"beta",7L,TRUE),c(2L,2L,2L)); '
+        'fixture$list_cube_original <- serialize(fixture$list_cube,NULL); '
         'makeActiveBinding("guarded",function(v)stop("ACTIVE_BINDING_EXECUTED"),fixture); '
         'delayedAssign("deferred",stop("PROMISE_EXECUTED"),assign.env=fixture); '
         'prismrepl::repl(envir=fixture,config=prismrepl::repl_config(ui="fullscreen",'
@@ -295,6 +301,61 @@ try:
     close_viewer()
     resize(30, 110)
 
+    # A 4D array must keep a table plane and independently navigate both
+    # higher dimensions, even after switching views and resizing.
+    expression(":view cube")
+    wait_for("Object explorer: cube")
+    wait_for("Slice: *d3 1/2 year (2025)")
+    wait_for("plane_2025_base")
+    send(".")
+    wait_for("Slice: *d3 2/2 year (2026)")
+    wait_for("plane_2026_base")
+    send("d.")
+    wait_for("Slice: *d4 2/2 scenario (alt)")
+    wait_for("plane_2026_alt")
+    send("D<")
+    wait_for("Slice: *d3 1/2 year (2025)")
+    wait_for("plane_2025_alt")
+    send("\t")
+    wait_for("[Attributes]")
+    # Exercise the actual native Shift+Tab sequence (CSI Z), not an
+    # artificial "backtab" key. The selected slice must survive both views.
+    send("\x1b[Z")
+    wait_for("[Preview]")
+    wait_for("plane_2025_alt")
+    send("\x1b[Z")
+    wait_for("[Children]")
+    send("\t")
+    wait_for("[Preview]")
+    wait_for("plane_2025_alt")
+    resize(24, 70)
+    wait_for("Slice: *d3 1/2 year (2025)")
+    close_viewer()
+    resize(30, 110)
+
+    # List-valued arrays must also expose structural children, including
+    # the nested list in cell 3, while retaining their selected preview slice.
+    expression(":view list_cube")
+    wait_for("Object explorer: list_cube")
+    wait_for("[Preview]")
+    send(".")
+    wait_for("Slice: *d3 2/2")
+    wait_for("beta")
+    send("\x1b[Z")
+    wait_for("[Children]")
+    wait_for("[[3]]")
+    send("\x1b[B\x1b[B\r")
+    wait_for("/ [[3]]")
+    wait_for("[Children]")
+    send("\x1b[D")
+    wait_for("Object explorer: list_cube")
+    wait_for("[Children]")
+    send("\t")
+    wait_for("[Preview]")
+    wait_for("Slice: *d3 2/2")
+    wait_for("beta")
+    close_viewer()
+
     expression(":objects deferred")
     wait_for("Object explorer: Workspace")
     send("\r")
@@ -307,7 +368,9 @@ try:
     close_viewer()
 
     expression('stopifnot(identical(collection$data,datasets::iris),'
-               'identical(serialize(preview_frame,NULL),preview_original));cat(paste0("TREE_","SAFE\\n"))')
+               'identical(serialize(preview_frame,NULL),preview_original),'
+               'identical(serialize(cube,NULL),cube_original),'
+               'identical(serialize(list_cube,NULL),list_cube_original));cat(paste0("TREE_","SAFE\\n"))')
     wait_for("TREE_SAFE")
     expression(":quit")
     wait_for("EXPLORER_PTY_DONE")
@@ -320,7 +383,7 @@ try:
     print("attribute and list-column drill-down with atomic-vector preview leaves, size toggle, name filters, mouse")
     print("selection/double-click/wheel, preview value filters beyond the first batch, Unicode/case folding,")
     print("Enter/Escape restoration, Ctrl+U/paste, no matches, resize, blocked special bindings,")
-    print("unchanged data, and terminal restoration.")
+    print("4D array slices, Shift+Tab, list-array child navigation, unchanged data, terminal restoration.")
 except BaseException:
     sys.stderr.write(model.text() + "\n")
     raise

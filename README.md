@@ -6,7 +6,7 @@ Prism runs in the current R process, with a small compiled terminal layer and
 no required external interpreter, server or browser. It combines syntax-aware
 editing, workspace browsing, local documentation and readable evaluation output.
 
-Development version **0.7.0.9005**, for R 4.5.0 or newer. This source snapshot
+Development version **0.7.0.9012**, for R 4.5.0 or newer. This source snapshot
 requires full R and terminal validation before release.
 
 ```r
@@ -21,11 +21,14 @@ prismrepl::repl()
 ## What's new
 
 - Shared, bounded undo and redo in the console and both source editors.
+- Stable numbered input prompts for direct `:recall NUMBER`.
 - Idle-time function argument hints and smart R indentation.
 - `:open` for UTF-8 R scripts with find, find-all and replace operations.
-- `:import` for pasted local data paths; optional format-specific readers,
-  with all Excel XLSX/XLSM worksheets as named lists of data.tables.
+- `:import` for pasted local data paths with exact filename-based object names;
+  optional format-specific readers, with all Excel XLSX/XLSM worksheets as named
+  lists of data.tables. Use `:import clipboard` or `:im c` for explicit clipboard staging.
 - Read-only table sorting, column filtering, horizontal browsing and profiles.
+- Multidimensional arrays shown as labeled, navigable matrix slices.
 - `:models` for structured regression summaries and comparison.
 
 [New features and shortcuts](docs/new-features.md) explains the new workflows,

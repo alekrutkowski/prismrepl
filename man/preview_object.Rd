@@ -23,7 +23,8 @@ A character vector of lines, limited to at most \code{rows * 4 + 12} lines.
 \description{
 Returns terminal-safe text for vectors, tables, matrices, lists, functions,
 environments, and other objects. Table previews contain at most \code{rows} rows
-and \code{columns} columns. Lists use a bounded structural summary. A custom
+and \code{columns} columns. Multidimensional arrays show a bounded first slice.
+Lists use a bounded structural summary. A custom
 object's explicit preview may invoke its \code{str}, \code{format}, or subset methods;
 passive workspace inventory does not. The result is text, with no graphics.
 }

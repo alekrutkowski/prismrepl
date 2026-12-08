@@ -22,7 +22,7 @@ import termios
 import time
 import unicodedata
 
-from pty_support import terminal_snapshot
+from pty_support import matches_repl_prompt, terminal_snapshot
 
 
 source = Path(__file__).with_name("pty-fullscreen.py")
@@ -136,7 +136,7 @@ def exercise(directory):
             current = "".join(model.cells[model.row]).strip()
             return (opened >= after and opened > closed and model.cursor_visible and
                     not flags & (termios.ICANON | termios.ECHO) and
-                    current == ("r> " + staged).rstrip())
+                    matches_repl_prompt(current, staged))
         wait_until(ready, f"a fresh editable prompt {staged!r}")
 
     def paste(text):

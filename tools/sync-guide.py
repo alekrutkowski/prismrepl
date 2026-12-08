@@ -20,6 +20,7 @@ for chapter in chapters:
     text = text.replace("[validation record](../VALIDATION.md)", "validation record in the source repository")
     parts.append(text.strip())
 new = (root / "docs" / "new-features.md").read_text(encoding="utf-8")
+new = re.sub(r"\]\((?:[a-z-]+\.md)?(#[^)]+)\)", r"](\1)", new)
 new = new.replace("[validation record](../VALIDATION.md)", "validation record in the source repository")
 (root / "inst" / "doc" / "guide.md").write_text(
     f"# Prism REPL guide\n\nVersion {version}.\n\n" + "\n\n".join(parts) + "\n\n" + new, encoding="utf-8")

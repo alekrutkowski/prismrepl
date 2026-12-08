@@ -12,7 +12,8 @@
 #' @param color Logical; use color. `NULL` detects support and respects `NO_COLOR`.
 #' @param unicode Logical; allow Unicode decorations. Input remains Unicode-aware.
 #' @param history_file Optional history file. `NULL` keeps history in memory only.
-#' @param history_limit Maximum number of history entries retained.
+#' @param history_limit Maximum number of retained numbered submissions, and
+#'   separately the maximum number of deduplicated navigation history entries.
 #' @param status Status fields: `process_memory`, `directory`, `git`, `objects`,
 #'   `packages`, `memory`. `process_memory` is enabled by default and reports the
 #'   current R process's resident RAM from the operating system, including native
@@ -26,6 +27,8 @@
 #' @param confirm Logical; confirm batch removal and detachment in the console.
 #' @param max_paste Maximum UTF-8 bytes in the editable expression, including
 #'   typed text, paste, completion, pipe insertion, and recalled history.
+#'   Native bracketed paste uses this limit and rejects an oversized payload
+#'   without inserting any of it. There is no separate per-line byte limit.
 #' @param max_lines Maximum logical lines in the editable expression. Soft
 #'   wrapping to the terminal width does not count as additional logical lines.
 #' @param trace_limit Maximum stack frames displayed for an error.

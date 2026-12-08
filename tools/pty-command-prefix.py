@@ -21,7 +21,7 @@ import termios
 import time
 import unicodedata
 
-from pty_support import terminal_snapshot
+from pty_support import matches_repl_prompt, terminal_snapshot
 
 
 source = Path(__file__).with_name("pty-fullscreen.py")
@@ -129,7 +129,7 @@ def exercise(directory, layout):
             current = "".join(model.cells[model.row][:model.column]).strip()
             return (opened >= after and opened > closed and model.cursor_visible and
                     not flags & (termios.ICANON | termios.ECHO) and
-                    current == ("r> " + staged).rstrip())
+                    matches_repl_prompt(current, staged))
         wait_until(ready, f"an editable prompt {staged!r}")
 
     def paste(text):
@@ -179,6 +179,26 @@ def exercise(directory, layout):
         if layout == "fullscreen":
             for hint in ("/help", "/objects", "/packages", "/files"):
                 wait_for(hint)
+        # Bare /im must work as the very first submission, without a desktop
+        # clipboard read. Use real text files with non-syntactic basenames.
+        first = directory / "2026 first data.txt"
+        second = directory / "second-file.txt"
+        first.write_text("first\n", encoding="utf-8")
+        second.write_text("second\n", encoding="utf-8")
+        after_import = expression("/im")
+        if layout == "basic":
+            wait_for("Blank line imports", after_import)
+            ready_editor(after=after_import)
+            send(f'"{first}"\n"{second}"\n\n')
+            wait_for("[3] r> ", after_import)
+        else:
+            ready_editor("/import", after=after_import)
+            paste(f'"{first}"\n"{second}"')
+            send("\r")
+        ready_editor(after=after_import)
+        verify('stopifnot(identical(`2026 first data.txt`,"first"),'
+               'identical(`second-file.txt`,"second"))', "FIRST_IMPORT")
+        if layout == "fullscreen":
             # The retained welcome hint must change immediately in both
             # directions, before enough output accumulates to scroll it away.
             slash_hint = "/help commands  /keys shortcuts  /quit return to R"

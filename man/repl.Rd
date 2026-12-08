@@ -22,6 +22,8 @@ The console runs inside the current R process and evaluates code in \code{envir}
 Enter \verb{:help} for commands, \verb{:keys} or F2 for shortcuts, and \verb{:quit} to return
 to the ordinary R prompt. Native terminal mode is used only for interactive
 terminal input; \code{mode = "basic"} uses the host console's line editor.
+Input prompts show stable session-local numbers for \code{:recall NUMBER};
+multiline submissions share one number and \code{:history} uses the same numbers.
 Supported terminals use a responsive full-screen layout by default. Set
 \code{config = repl_config(ui = "inline")} to retain the terminal's own scrollback.
 Use \verb{:prefix} to choose and save a preferred command prefix. All characters
