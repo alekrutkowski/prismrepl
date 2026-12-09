@@ -6,7 +6,8 @@ import re
 
 ROOT = Path(__file__).resolve().parent.parent
 REPOSITORY = "https://github.com/alekrutkowski/prismrepl/blob/main/"
-GUIDE = ROOT / "inst/doc/guide.md"
+# Keep this non-vignette asset outside inst/doc, which pkgbuild may delete.
+GUIDE = ROOT / "inst/prismrepl-guide/guide.md"
 CHAPTERS = ("overview.md", "getting-started.md", "editing.md", "data-and-files.md",
             "help-and-settings.md", "development.md", "new-features.md")
 LINK = re.compile(r"\]\(([^\s)]+)\)")
@@ -95,6 +96,7 @@ def main():
             parser.exit(1, "Installed guide is stale; run python3 tools/sync-guide.py\n")
         print("PASS: installed guide matches documentation")
     else:
+        GUIDE.parent.mkdir(parents=True, exist_ok=True)
         GUIDE.write_text(expected, encoding="utf-8")
 
 

@@ -16,3 +16,4 @@
 ^prismrepl.*\.(tar\.gz|zip|tgz)$
 ^.*\.Rcheck$
 ^docs$
+^inst/doc/guide\.md$

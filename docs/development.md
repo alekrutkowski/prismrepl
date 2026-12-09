@@ -91,8 +91,8 @@ For CRAN, build the submission archive with R. From the repository root:
 
 ```sh
 R CMD build .
-python3 tools/check-source-archive.py prismrepl_0.7.0.9015.tar.gz
-R CMD check --as-cran prismrepl_0.7.0.9015.tar.gz
+python3 tools/check-source-archive.py prismrepl_0.7.0.9016.tar.gz
+R CMD check --as-cran prismrepl_0.7.0.9016.tar.gz
 ```
 
 To rebuild a trusted convenience source archive without the full checkout, use
@@ -102,7 +102,16 @@ verifies the generated metadata and writes to `built/` next to the input by
 default. It refuses to overwrite an existing destination.
 
 Use `python` if that is your Python 3 executable, as on many Windows installs.
-The archive check verifies the build timestamp, metadata and source contents.
+The archive check verifies the build timestamp, metadata, source contents and
+that the generated installed guide matches the checkout (apart from LF/CRLF
+line endings). The guide is stored in `inst/prismrepl-guide/guide.md` because it
+is not a vignette. The noninteractive `pkgbuild` build path can remove
+`inst/doc` while preparing vignettes; the normal `R CMD build` and GitHub
+Actions/rcmdcheck paths now use the same dedicated guide location. In an
+installed package, read it with
+`system.file("prismrepl-guide", "guide.md", package = "prismrepl", mustWork = TRUE)`.
+When updating an older checkout, remove the superseded `inst/doc/guide.md`;
+`.Rbuildignore` also excludes any leftover copy.
 Submit the same checked `prismrepl_<version>.tar.gz` file unchanged. Repeat the build
 and check after any source or metadata edit. R's build process applies
 `.Rbuildignore`; manually compressing the checkout does not apply those rules.
@@ -130,7 +139,7 @@ installation you check with, then continue using the ordinary check command:
 
 ```sh
 Rscript --no-init-file --no-site-file tools/fix-check-flags.R --apply
-R CMD check --as-cran prismrepl_0.7.0.9015.tar.gz
+R CMD check --as-cran prismrepl_0.7.0.9016.tar.gz
 ```
 
 The standalone download `prismrepl-fix-check-flags.R` contains the same tool
@@ -172,7 +181,7 @@ clock lookup. If its services are unavailable, the optional audited driver
 verifies UTC independently before running the complete check:
 
 ```sh
-Rscript --no-init-file --no-site-file tools/check-package.R prismrepl_0.7.0.9015.tar.gz
+Rscript --no-init-file --no-site-file tools/check-package.R prismrepl_0.7.0.9016.tar.gz
 ```
 
 The standalone `prismrepl-check.R` includes the driver and its helpers in one
@@ -208,7 +217,7 @@ setup tool and the audited driver's profile, clock and failure handling.
 
 ### Binary release workflow
 
-Tagging `v0.7.0.9015` builds six compiled packages and creates a **draft** GitHub
+Tagging `v0.7.0.9016` builds six compiled packages and creates a **draft** GitHub
 Release only if every target passes its check and build. `workflow_dispatch`
 builds downloadable CI artifacts without creating a release. Its R-version
 selector also supports the latest R 4.5 patch or exact R 4.5.0, so older-R users

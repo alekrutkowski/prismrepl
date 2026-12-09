@@ -1,3 +1,44 @@
+# Validation of prismrepl 0.7.0.9016
+
+The supplied GitHub Actions run 48324088196 (attempt 1, 0.7.0.9015)
+shows that all ten standard R checks and both optional-reader checks finished
+with `Status: OK` and zero failed assertions or test warnings. Between 7747
+and 7768 assertions passed per job. All ten clock, scoped profile, check driver
+and persistent compiler-flag repair tests passed. The ten standard jobs then
+failed at the exact-source archive gate with the same missing member:
+`inst/doc/guide.md`. The live terminal checks and later standard job steps were
+not reached. These are results for 0.7.0.9015, not a hosted run of this revision.
+
+The check action calls rcmdcheck with `build_args = "--no-manual"`. pkgbuild's
+noninteractive source build removes `inst/doc` when cleaning generated vignette
+outputs. See https://pkgbuild.r-lib.org/reference/build.html (the `clean_doc`
+argument). The guide is a manually supplied Markdown asset, not a vignette.
+
+- Move the guide to `inst/prismrepl-guide/guide.md` and update its generator,
+  documentation checker, README retrieval example and source-archive guard.
+  Exclude the obsolete guide path with `.Rbuildignore` so overlay updates of
+  older checkouts cannot accidentally ship two guides. Vignette cleanup is
+  unchanged. All guide chapters and dependency credits remain present.
+- The archive guard still requires genuine R build metadata, safe archive
+  members and the complete source layout. It now also checks the actual guide
+  contents against the source checkout, allowing LF/CRLF differences. Tests
+  reject missing, obsolete, empty, modified and stale guide files.
+- An installed-package R test reads the guide using `system.file`, verifies
+  its version, heading and acknowledgments, and fails if it was lost in
+  packaging. The reader jobs also validate their exact checked archives;
+  standard and native release jobs retain the existing gate.
+
+Completed here: seven documentation checks, twelve source archive fixture
+checks, eleven release manifest checks, five PTY readiness fixture checks
+(35 Python tests), native key and mouse parser tests, guide synchronization,
+workflow YAML parsing and source identity verification. All 56 production
+R/C source files match 0.7.0.9015. No dependencies or runtime code changed.
+Actual R builds, the new installed-guide R test, hosted CI and live terminal
+probes remain unverified for this revision. The source-format convenience
+archive has no fabricated build stamp; rebuild it with R before a CRAN check.
+
+---
+
 # Validation of prismrepl 0.7.0.9015
 
 Based on the supplied R package checks run 48275887672, attempt 1, for

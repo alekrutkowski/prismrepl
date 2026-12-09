@@ -3,6 +3,7 @@
 
 Run from the repository: python3 tools/check-source-archive.py PATH.tar.gz
 Only the Python standard library is required. This never modifies the archive.
+The DESCRIPTION path must identify the checkout, including its generated guide.
 """
 import argparse
 from datetime import datetime
@@ -26,6 +27,9 @@ def description_fields(text):
     return fields
 
 
+GUIDE_PATH = "inst/prismrepl-guide/guide.md"
+
+
 def check_archive(path, description):
     path, description = Path(path), Path(description)
     expected = description_fields(description.read_text(encoding="utf-8"))
@@ -38,7 +42,7 @@ def check_archive(path, description):
     root_directories = {"R", "src", "man", "tests", "inst"}
     allowed = root_files | root_directories
     required = {"DESCRIPTION", "LICENSE", "NAMESPACE", "R/repl.R", "src/init.c",
-                "src/terminal.c", "tests/testthat.R", "inst/doc/guide.md"}
+                "src/terminal.c", "tests/testthat.R", GUIDE_PATH}
     with tarfile.open(path, "r:gz") as archive:
         seen = set()
         files = {}
@@ -66,6 +70,14 @@ def check_archive(path, description):
                 files["/".join(parts[1:])] = member
         if not required <= files.keys():
             raise ValueError(f"Missing source files: {sorted(required - files.keys())}")
+        # Compare the real installed asset, not just its filename. Normalize
+        # line endings so an LF checkout and a CRLF Windows archive agree.
+        archived_guide = archive.extractfile(files[GUIDE_PATH]).read().decode("utf-8").replace("\r\n", "\n")
+        expected_guide = (description.parent / GUIDE_PATH).read_text(encoding="utf-8")
+        if not archived_guide.strip() or archived_guide != expected_guide:
+            raise ValueError(f"Archived installed guide does not match the checkout: {GUIDE_PATH}")
+        if "inst/doc/guide.md" in files:
+            raise ValueError("Obsolete guide location in source archive: inst/doc/guide.md")
         metadata = description_fields(archive.extractfile(files["DESCRIPTION"]).read().decode("utf-8"))
         for key in ("Package", "Version", "Title"):
             if metadata.get(key) != expected[key]:
@@ -85,7 +97,8 @@ def check_archive(path, description):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("archive", type=Path)
-    parser.add_argument("--description", type=Path, default=Path("DESCRIPTION"))
+    parser.add_argument("--description", type=Path, default=Path("DESCRIPTION"),
+                        help="DESCRIPTION of the source checkout containing the generated guide")
     args = parser.parse_args()
     try:
         metadata, count = check_archive(args.archive, args.description)

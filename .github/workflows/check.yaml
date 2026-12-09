@@ -182,3 +182,11 @@ jobs:
           args: 'c("--no-manual")'
           error-on: '"warning"'
           check-dir: '"check-readers"'
+      - name: Validate the exact checked source archive
+        shell: bash
+        run: |
+          prism_python=python3
+          if ! "$prism_python" -c 'import sys; sys.exit(sys.version_info < (3, 8))' >/dev/null 2>&1; then
+            prism_python=python
+          fi
+          "$prism_python" tools/check-source-archive.py check-readers/*.tar.gz

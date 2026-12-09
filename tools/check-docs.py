@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlsplit
 ROOT = Path(__file__).resolve().parent.parent
 sync = runpy.run_path(str(ROOT / "tools/sync-guide.py"))
 archive = runpy.run_path(str(ROOT / "tools/check-source-archive.py"))
-GUIDE = ROOT / "inst/doc/guide.md"
+GUIDE = ROOT / "inst/prismrepl-guide/guide.md"
 CREDITS = "## Licence, author and acknowledgments"
 DOCS = [ROOT / f for f in ("README.md", "CONTRIBUTING.md", "RELEASE.md", "SECURITY.md",
                            "cran-comments.md", "tools/manual-terminal-checklist.md", "tools/figures/README.md")]
@@ -108,6 +108,16 @@ class DocumentationChecks(unittest.TestCase):
 
     def test_installed_guide_is_current(self):
         self.assertEqual(GUIDE.read_text(encoding="utf-8"), sync["render_guide"]())
+
+    def test_installed_guide_location(self):
+        # pkgbuild may delete inst/doc before running R CMD build. All
+        # generators, readers and archive guards must agree on the new path.
+        self.assertEqual(GUIDE, ROOT / archive["GUIDE_PATH"])
+        self.assertEqual(GUIDE, sync["GUIDE"])
+        self.assertNotIn(ROOT / "inst/doc", GUIDE.parents)
+        self.assertIn('system.file("prismrepl-guide", "guide.md",',
+                      (ROOT / "README.md").read_text(encoding="utf-8"))
+        self.assertIn("^inst/doc/guide\\.md$", (ROOT / ".Rbuildignore").read_text(encoding="utf-8"))
 
     def test_current_version_examples(self):
         version = archive["description_fields"]((ROOT / "DESCRIPTION").read_text(encoding="utf-8"))["Version"]

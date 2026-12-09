@@ -1,0 +1,10 @@
+test_that("the built and installed package retains the complete user guide", {
+  path <- system.file("prismrepl-guide", "guide.md", package = "prismrepl", mustWork = TRUE)
+  guide <- readLines(path, encoding = "UTF-8", warn = FALSE)
+  expect_true(length(guide) > 100L)
+  expect_identical(guide[[1L]], "# Prism REPL guide")
+  expect_true(paste0("Version ", as.character(getNamespaceVersion("prismrepl")), ".") %in% guide)
+  expect_true("## Contents" %in% guide)
+  expect_true("## Licence, author and acknowledgments" %in% guide)
+  expect_true(any(grepl("Alek Rutkowski", guide, fixed = TRUE)))
+})

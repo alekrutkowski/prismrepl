@@ -33,9 +33,12 @@ class SourceArchiveTests(unittest.TestCase):
             "src/init.c": b"/* Registered native routines. */\n",
             "src/terminal.c": b"/* Native terminal implementation. */\n",
             "tests/testthat.R": b"library(testthat)\nlibrary(prismrepl)\n",
-            "inst/doc/guide.md": b"# User guide\n",
+            "inst/prismrepl-guide/guide.md": b"# User guide\n",
             "man/repl.Rd": b"\\name{repl}\n\\title{Start a console}\n",
         }
+        self.guide = self.root / source.GUIDE_PATH
+        self.guide.parent.mkdir(parents=True)
+        self.guide.write_bytes(self.files[source.GUIDE_PATH])
         self.path = self.root / "prismrepl_1.2.3.tar.gz"
 
     def write(self, extra=()):
@@ -63,7 +66,7 @@ class SourceArchiveTests(unittest.TestCase):
         self.assertEqual(count, len(self.files))
         self.assertEqual(self.path.read_bytes(), before)
         self.assertEqual(sorted(path.name for path in self.root.iterdir()),
-                         ["DESCRIPTION", "prismrepl_1.2.3.tar.gz"])
+                         ["DESCRIPTION", "inst", "prismrepl_1.2.3.tar.gz"])
 
     def test_hand_zipped_repository_without_packaged_timestamp_is_rejected(self):
         self.files["DESCRIPTION"] = self.metadata.encode()
@@ -145,6 +148,35 @@ class SourceArchiveTests(unittest.TestCase):
         self.files["DESCRIPTION"] = (self.metadata + self.packaged.replace("2026-11-24", "2026-99-99")).encode()
         self.write()
         with self.assertRaisesRegex(ValueError, "Invalid R CMD build timestamp"):
+            self.check()
+
+    def test_guide_must_survive_vignette_cleanup(self):
+        guide = self.files.pop(source.GUIDE_PATH)
+        self.files["inst/doc/guide.md"] = guide
+        self.write()
+        with self.assertRaisesRegex(ValueError, "Missing source files.*prismrepl-guide/guide.md"):
+            self.check()
+        self.files[source.GUIDE_PATH] = guide
+        self.write()
+        with self.assertRaisesRegex(ValueError, "Obsolete guide location"):
+            self.check()
+        del self.files["inst/doc/guide.md"]
+        self.write()
+        self.check()
+
+    def test_guide_contents_must_match_checkout(self):
+        guide = self.files[source.GUIDE_PATH]
+        for invalid in (b"", b"# Stale guide\n", guide + b"unexpected\n"):
+            with self.subTest(invalid=invalid):
+                self.files[source.GUIDE_PATH] = invalid
+                self.write()
+                with self.assertRaisesRegex(ValueError, "installed guide does not match"):
+                    self.check()
+        self.files[source.GUIDE_PATH] = guide.replace(b"\n", b"\r\n")
+        self.write()
+        self.check()
+        self.guide.unlink()
+        with self.assertRaises(FileNotFoundError):
             self.check()
 
     def test_command_line_exit_status_enforces_the_gate(self):

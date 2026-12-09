@@ -8,7 +8,7 @@ Run in the extracted repository directory's parent (adjust the folder name as ne
 
 ```sh
 R CMD build prismrepl-main
-R CMD check --as-cran --no-manual prismrepl_0.7.0.9015.tar.gz
+R CMD check --as-cran --no-manual prismrepl_0.7.0.9016.tar.gz
 ```
 
 Remove `--no-manual` once LaTeX is working to check the complete PDF manual.
@@ -30,6 +30,13 @@ The offline check validates local links and headings, the installed guide,
 current archive examples, all declared dependency credits, and the complete
 built-in command/alias reference. It runs in the check and release workflows.
 External sites are not fetched by this check.
+
+The archive gate requires `inst/prismrepl-guide/guide.md` to match the generated
+checkout guide, not merely to have the expected filename. The standard and
+optional-reader checks and native release builds use the gate on their exact
+R-built tarballs. The package tests also locate and read the guide in the
+installed package. This catches accidental removal by build tools (such as
+pkgbuild's cleanup of the vignette directory `inst/doc`) before release.
 
 ## Diagnose test failures
 
@@ -97,7 +104,7 @@ benchmark script for both. In Bash, with the working directory at the repository
 ```sh
 mkdir -p "$HOME/prism-benchmark/baseline" "$HOME/prism-benchmark/candidate"
 R CMD INSTALL -l "$HOME/prism-benchmark/baseline" /path/to/prismrepl_0.6.10.tar.gz
-R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9015.tar.gz
+R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9016.tar.gz
 R_LIBS="$HOME/prism-benchmark/baseline" Rscript --vanilla tools/benchmark-enhancements.R baseline.tsv
 R_LIBS="$HOME/prism-benchmark/candidate" Rscript --vanilla tools/benchmark-enhancements.R candidate.tsv
 Rscript --vanilla tools/compare-enhancements.R baseline.tsv candidate.tsv

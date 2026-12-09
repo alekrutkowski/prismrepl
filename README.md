@@ -6,7 +6,7 @@ Prism runs in the current R process, with a small compiled terminal layer and
 no required external interpreter, server or browser. It combines syntax-aware
 editing, workspace browsing, local documentation and readable evaluation output.
 
-Development version **0.7.0.9015**, for R 4.5.0 or newer. This source snapshot
+Development version **0.7.0.9016**, for R 4.5.0 or newer. This source snapshot
 requires full R and terminal validation before release.
 
 ```r
@@ -51,7 +51,8 @@ format coverage, limitations and the performance benchmark.
 The complete installed guide, including acknowledgments, is available in R:
 
 ```r
-file.show(system.file("doc", "guide.md", package = "prismrepl"))
+file.show(system.file("prismrepl-guide", "guide.md",
+                      package = "prismrepl", mustWork = TRUE))
 ```
 
 ![Structural explorer](tools/figures/explorer-drilldown-midnight.png)
