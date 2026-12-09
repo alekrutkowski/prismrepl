@@ -186,9 +186,8 @@ prism_fix_check_flags <- function(action = "apply", r = NULL, workdir = getwd())
   }, add = TRUE)
   after <- prism_check_context(r, directory, workdir = workdir)
   clocks <- c("_R_CHECK_SYSTEM_CLOCK_", "_R_CHECK_FUTURE_FILE_TIMESTAMPS_", "_R_CHECK_FUTURE_FILE_TIMESTAMPS_LEEWAY_")
-  tokens <- function(value) if (is.na(value)) character() else strsplit(value, "[[:space:]]+")[[1L]]
-  known_before <- tokens(context$settings[["_R_CHECK_COMPILATION_FLAGS_KNOWN_"]])
-  known_after <- tokens(after$settings[["_R_CHECK_COMPILATION_FLAGS_KNOWN_"]])
+  known_before <- .prism_check_flag_tokens(context$settings[["_R_CHECK_COMPILATION_FLAGS_KNOWN_"]])
+  known_after <- .prism_check_flag_tokens(after$settings[["_R_CHECK_COMPILATION_FLAGS_KNOWN_"]])
   stopifnot("the selected R build and compiler configuration must be unchanged" =
     identical(context$runtime, after$runtime) && identical(context$config, after$config),
     "Makevars selectors and check-profile selection must be unchanged" =

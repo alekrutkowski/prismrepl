@@ -16,6 +16,18 @@ test_check_profile <- function() {
   stopifnot("explicit empty selection must disable the original check profile" =
     identical(empty$profile$path, "") && !empty$profile$exists)
 
+  # Canonicalize nonexistent paths against a real ancestor, then create and
+  # remove the file; the selected identity must never depend on existence.
+  missing <- file.path(directory, "not-created-yet", "check.Renviron")
+  expected <- file.path(normalizePath(directory, winslash = "/"),
+    "not-created-yet", "check.Renviron", fsep = "/")
+  stopifnot(identical(.prism_check_path(missing), expected))
+  dir.create(dirname(missing))
+  writeLines("# test profile", missing)
+  stopifnot(identical(.prism_check_path(missing), expected))
+  unlink(dirname(missing), recursive = TRUE)
+  stopifnot(identical(.prism_check_path(missing), expected))
+
   makevars <- file.path(directory, "user flags with spaces.Makevars")
   writeLines("CFLAGS += -DPRISM_PROFILE_USER_FLAGS=1", makevars)
   profile <- file.path(directory, "original.Renviron")

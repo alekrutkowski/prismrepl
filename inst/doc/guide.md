@@ -1,6 +1,6 @@
 # Prism REPL guide
 
-Version 0.7.0.9013.
+Version 0.7.0.9014.
 
 Generated from the repository documentation. Developer-only links open the source repository.
 
@@ -69,7 +69,7 @@ source archive:
 
 ```r
 install.packages(c("cli", "processx", "rlang", "stringi", "utf8"))
-install.packages("prismrepl_0.7.0.9013.tar.gz", repos = NULL, type = "source")
+install.packages("prismrepl_0.7.0.9014.tar.gz", repos = NULL, type = "source")
 prismrepl::repl()
 ```
 

@@ -1,3 +1,42 @@
+# Validation of prismrepl 0.7.0.9014
+
+Targeted corrections to the supplied GitHub Actions logs, especially check run
+48104306416 (0.7.0.9013) and native release run 48100061565 (0.7.0.9012).
+The earlier logs establish that the check-clock and persistent-profile failures
+predate the 0.7 enhancement series. Changes:
+
+- The two optional-reader jobs use ordinary `R CMD check --no-manual` with the
+ complete installed library and preflight all import reader namespaces.
+ `--as-cran` forces Suggests-only isolation and excludes Enhances, even when
+ dependency installation succeeded. The ten standard checks and six release
+ builds keep their original `--as-cran` arguments and warning/error gates.
+- The XPT test checks the numeric values and compares the complete imported
+ data frame with `haven::read_xpt()`, retaining the metadata in haven 2.6.0.
+- Windows clock reads use direct bounded subprocess arguments, preferring an
+ available isolated Python and falling back to PowerShell Stopwatch with a
+ ten-second startup bound. Mixed clock sources, malformed results, timeouts,
+ stale time evidence and the original total evidence window remain rejected.
+- Check-profile paths resolve existing ancestors even if the leaf file or
+ directory does not yet exist; empty flag fields are not flags. These address
+ the observed Makevars/profile identity and unrelated-known-flags failures.
+ Existing safety, backup and undo assertions remain in place.
+- New offline regression cases cover these behaviors. Repeated local reader
+ check directories are excluded from builds and Git. The installed guide is
+ present and the historical source-archive missing-guide safeguard remains.
+
+Executed in this revision: six documentation tests, ten source-archive fixture
+tests, eleven release-manifest tests, five PTY readiness fixture tests (32
+Python tests total), native key/mouse parser tests, and YAML parse/matrix
+inspection. Production R and C source bytes are unchanged. No new runtime
+dependencies. The clock/profile R tests, reader integration tests, R CMD check,
+live PTY/ConPTY probes and GitHub release builds remain to be executed on their
+target runners. The log messages do not distinguish clock startup timeout
+from malformed command output; the implementation addresses both plausible
+causes without bypassing the verification. The supplied convenience archive
+has not been built by R CMD build and must be rebuilt before CRAN checks.
+
+---
+
 # Validation of prismrepl 0.7.0.9013
 
 This revision audits and repairs documentation against the original 0.6.10

@@ -10,4 +10,5 @@
 *.zip
 *.Rcheck/
 /check/
+/check-readers/
 .DS_Store

@@ -260,7 +260,10 @@ test_that("Stata 15 and SPSS imports preserve labelled values and variable metad
   }
   path <- file.path(d, "data.xpt")
   haven::write_xpt(data.frame(x = c(1, 2, NA_real_)), path, version = 8)
-  expect_equal(import_fixture(path)$x, c(1, 2, NA_real_))
+  got <- import_fixture(path)
+  expect_equal(as.numeric(got$x), c(1, 2, NA_real_))
+  # New haven versions attach SAS metadata even to unlabelled numeric columns.
+  expect_equal(got, haven::read_xpt(path))
 })
 
 test_that("Parquet and Feather use Arrow with real typed data", {

@@ -12,6 +12,7 @@
 ^dist$
 ^release-assets$
 ^check$
+^check-readers$
 ^prismrepl.*\.(tar\.gz|zip|tgz)$
 ^.*\.Rcheck$
 ^docs$

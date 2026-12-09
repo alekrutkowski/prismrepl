@@ -111,11 +111,59 @@ local({
   assert(inherits(tryCatch(env$.prism_clock_command("fixed-interpreter", "fixed-script",
     "test-monotonic", slow_counter), error = function(e) e), "error"),
     "counter timeout must fail closed")
+  # Exercise the direct argv path independently of the host OS. A synthetic
+  # PowerShell path is sufficient because the injected runner never executes it.
+  root <- tempfile("clock-windows-fixture-")
+  ps <- file.path(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+  dir.create(dirname(ps), recursive = TRUE)
+  file.create(ps)
+  calls <- list()
+  direct <- function(command, args, stdout, stderr, timeout) {
+    calls[[length(calls) + 1L]] <<- list(command = command, args = args, timeout = timeout)
+    if (identical(command, "python-fixture")) return(structure(character(), status = 124L))
+    sprintf("%.6f %.6f", origin, 123.5)
+  }
+  fallback <- env$.prism_clock_windows(find = function(...) "python-fixture",
+    run = direct, system_root = root)
+  assert(identical(fallback$source, "windows-stopwatch") && length(calls) == 2L &&
+    identical(calls[[1L]]$timeout, 3L) && identical(calls[[2L]]$timeout, 10L) &&
+    identical(calls[[2L]]$args[1:4], c("-NoLogo", "-NoProfile", "-NonInteractive", "-Command")) &&
+    startsWith(calls[[2L]]$args[[5L]], "if(-not "),
+    "Windows fallback must use bounded, unquoted argument-vector execution")
+  preferred <- env$.prism_clock_windows(find = function(...) "python-fixture",
+    run = mock_counter, system_root = root)
+  assert(identical(preferred$source, "python-monotonic") &&
+    identical(counter_request$args[1:3], c("-I", "-S", "-c")),
+    "Windows Python clock must use isolated startup and raw argv")
+  assert(inherits(tryCatch(env$.prism_clock_windows(find = function(...) "",
+    run = bad_counter, system_root = root), error = identity), "error"),
+    "Windows invalid counter output must fail closed")
+  unlink(root, recursive = TRUE)
+  # CI already installs processx. Exercise the real direct-argv transport
+  # with an isolated Python interpreter when available, even on POSIX.
+  python <- unname(Sys.which(if (.Platform$OS.type == "windows") "python" else "python3"))
+  if (nzchar(python) && requireNamespace("processx", quietly = TRUE)) {
+    actual <- env$.prism_clock_command(python,
+      c("-I", "-S", "-c", "import time; print('%.6f %.6f' % (time.time(), time.monotonic()))"),
+      "python-monotonic", run = env$.prism_clock_argv)
+    assert(is.finite(actual$elapsed) && abs(actual$wall - as.double(Sys.time())) < 10,
+      "direct argv transport must capture the real clock output")
+  }
   native_counter <- env$.prism_clock_now()
   assert(is.finite(native_counter$wall) && is.finite(native_counter$elapsed) &&
     native_counter$source %in% c("linux-proc-uptime", "windows-stopwatch", "python-monotonic"),
     "the host must provide an independent native monotonic counter without network access")
 
+  switched <- reader()
+  position <- 0L
+  mixed <- function() {
+    position <<- position + 1L
+    stamp <- switched()
+    stamp$source <- if (position == 3L) "other-counter" else "first-counter"
+    stamp
+  }
+  assert(inherits(tryCatch(env$prism_check_clock(fetch = transport(), now = mixed),
+    error = identity), "prism_clock_error"), "changing monotonic sources must fail closed")
   ok <- run()
   assert(isTRUE(ok$verified) && sum(ok$observations$accepted) == 3L,
     "three agreeing fresh sources must verify")

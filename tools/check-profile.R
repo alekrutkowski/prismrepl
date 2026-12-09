@@ -1,6 +1,36 @@
 # Developer-only helpers for a scoped, audited R CMD check invocation.
 # This file is excluded from the CRAN package by .Rbuildignore.
 
+#' Canonicalize a Profile Path Even Before Its Creation
+#' @param path Profile path (nonempty scalar character).
+#' @return An absolute path with existing ancestor aliases resolved.
+#' @noRd
+.prism_check_path <- function(path) {
+  stopifnot("profile path must be nonempty" = is.character(path) &&
+    length(path) == 1L && !is.na(path) && nzchar(path))
+  path <- path.expand(path)
+  if (file.exists(path) || dir.exists(path))
+    return(normalizePath(path, winslash = "/", mustWork = TRUE))
+  parent <- dirname(path)
+  # Resolve the closest existing ancestor first. In particular /var and
+  # /private/var on macOS, and short/long path aliases on Windows, must not
+  # change identity just because a profile is created or removed.
+  stopifnot("profile path must have an existing ancestor" = !identical(parent, path))
+  parent <- .prism_check_path(parent)
+  file.path(parent, basename(path), fsep = "/")
+}
+
+#' Split Actual Compiler Flag Tokens, Ignoring Empty Whitespace Fields
+#' @param value One character value, possibly NA when unset.
+#' @return Nonempty flag tokens.
+#' @noRd
+.prism_check_flag_tokens <- function(value) {
+  stopifnot("known flags must be one string" = is.character(value) && length(value) == 1L)
+  if (is.na(value)) return(character())
+  tokens <- strsplit(trimws(value), "[[:space:]]+")[[1L]]
+  tokens[nzchar(tokens)]
+}
+
 #' Probe the Environment of the Standard Checker in a Fresh R Process
 #' @param request_path Private serialized request from prism_check_context().
 #' @return NULL invisibly; the result is written to the requested private path.
@@ -16,8 +46,7 @@
     existing <- Filter(file.exists, candidates)
     selected <- if (length(existing)) existing[[1L]] else "~/.R/check.Renviron"
   }
-  selected <- if (nzchar(selected)) normalizePath(path.expand(selected),
-    winslash = "/", mustWork = FALSE) else ""
+  selected <- if (nzchar(selected)) .prism_check_path(selected) else ""
   if (!is.null(request$expected_profile)) stopifnot(
     "R startup replaced the requested check profile; inspect R_CHECK_ENVIRON in startup files" =
       identical(selected, request$expected_profile))
@@ -88,10 +117,11 @@ prism_check_context <- function(r, directory, profile = NULL, timeout = 30,
   request_path <- file.path(staging, "request.rds")
   result_path <- file.path(staging, "result.rds")
   expected <- if (is.null(profile)) NULL else if (nzchar(profile))
-    normalizePath(path.expand(profile), winslash = "/", mustWork = FALSE) else ""
+    .prism_check_path(profile) else ""
   request <- list(r = r, expected_profile = expected, result = result_path,
     command_timeout = max(1L, as.integer(timeout / 10)))
-  writeLines(c("worker <-", deparse(.prism_check_worker, width.cutoff = 100L),
+  writeLines(c(".prism_check_path <-", deparse(.prism_check_path, width.cutoff = 100L),
+    "worker <-", deparse(.prism_check_worker, width.cutoff = 100L),
     "worker(commandArgs(trailingOnly = TRUE)[[1L]])"), script, useBytes = TRUE)
   saveRDS(request, request_path)
   invisible(Sys.chmod(c(script, request_path), "0600"))
@@ -155,7 +185,7 @@ prism_check_make_profile <- function(context, directory, clock_verified = FALSE)
       identical(unname(tools::md5sum(path)), context$profile$md5))
   token <- basename(tempfile("prism-profile-token-"))
   known <- context$settings[["_R_CHECK_COMPILATION_FLAGS_KNOWN_"]]
-  known <- if (is.na(known)) character() else strsplit(known, "[[:space:]]+")[[1L]]
+  known <- .prism_check_flag_tokens(known)
   add_leaf <- isTRUE(origin[["inherited"]]) && !"-mno-omit-leaf-frame-pointer" %in% known
   declarations <- c("# One-process prismrepl check profile; original settings are above.",
     if (add_leaf) '_R_CHECK_COMPILATION_FLAGS_KNOWN_="${_R_CHECK_COMPILATION_FLAGS_KNOWN_} -mno-omit-leaf-frame-pointer"',
@@ -191,9 +221,8 @@ prism_check_verify_profile <- function(context, prepared, r, directory, timeout 
     workdir = workdir)
   expected_clock <- if (prepared$clock_verified) "FALSE" else "TRUE"
   settings <- out$settings
-  tokens <- function(value) if (is.na(value)) character() else strsplit(value, "[[:space:]]+")[[1L]]
-  previous_known <- tokens(context$settings[["_R_CHECK_COMPILATION_FLAGS_KNOWN_"]])
-  current_known <- tokens(settings[["_R_CHECK_COMPILATION_FLAGS_KNOWN_"]])
+  previous_known <- .prism_check_flag_tokens(context$settings[["_R_CHECK_COMPILATION_FLAGS_KNOWN_"]])
+  current_known <- .prism_check_flag_tokens(settings[["_R_CHECK_COMPILATION_FLAGS_KNOWN_"]])
   stopifnot("the selected R runtime must remain unchanged" = identical(out$runtime, context$runtime),
     "the check working directory must remain unchanged" = identical(out$working_directory, context$working_directory),
     "the complete compiler configuration must remain unchanged" = identical(out$config, context$config),

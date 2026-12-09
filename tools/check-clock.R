@@ -8,20 +8,25 @@
 #' @param args Fixed command arguments, separately quoted where needed.
 #' @param source A public name for the elapsed-clock implementation.
 #' @param run Command runner, injectable for offline tests.
+#' @param timeout Maximum subprocess duration in seconds.
 #' @return A list containing finite wall and monotonic elapsed seconds.
-.prism_clock_command <- function(executable, args, source, run = base::system2) {
+.prism_clock_command <- function(executable, args, source, run = base::system2, timeout = 3L) {
   stopifnot("executable must be one nonempty path" = is.character(executable) &&
     length(executable) == 1L && !is.na(executable) && nzchar(executable),
     "args must be fixed character arguments" = is.character(args) && !anyNA(args),
     "source must name one clock implementation" = is.character(source) &&
       length(source) == 1L && !is.na(source),
-    "run must be a function" = is.function(run))
+    "run must be a function" = is.function(run),
+    "timeout must be a positive integer no greater than ten seconds" =
+      is.numeric(timeout) && length(timeout) == 1L && is.finite(timeout) &&
+      timeout == as.integer(timeout) && timeout >= 1L && timeout <= 10L)
   text <- tryCatch(suppressWarnings(run(executable, args, stdout = TRUE,
-    stderr = TRUE, timeout = 3L)), error = function(e) character())
+    stderr = TRUE, timeout = as.integer(timeout))), error = function(e) character())
   status <- attr(text, "status")
   if ((length(status) && !identical(status, 0L)) || length(text) != 1L ||
       is.na(text) || !grepl("^[0-9]+([.][0-9]+)? [0-9]+([.][0-9]+)?$", trimws(text)))
-    stop("A trusted monotonic clock could not be read within three seconds.", call. = FALSE)
+    stop("A trusted monotonic clock could not be read (", source,
+      ", limit ", timeout, " seconds).", call. = FALSE)
   values <- as.double(strsplit(trimws(text), " ", fixed = TRUE)[[1L]])
   out <- list(wall = values[[1L]], elapsed = values[[2L]], source = source)
   stopifnot("clock command must return finite time readings" =
@@ -29,26 +34,64 @@
   out
 }
 
+#' Execute a Clock Probe Without Shell Quoting on Windows
+#' @param executable Fixed trusted interpreter path.
+#' @param args Separate, unquoted arguments.
+#' @param stdout,stderr Capture selectors for the command runner interface.
+#' @param timeout Maximum wait in seconds.
+#' @return Captured output with nonzero exit status attached on failure.
+#' @noRd
+.prism_clock_argv <- function(executable, args, stdout, stderr, timeout) {
+  stopifnot("processx is required for direct Windows argument passing" =
+    requireNamespace("processx", quietly = TRUE))
+  result <- processx::run(executable, args, timeout = as.integer(timeout),
+    error_on_status = FALSE, cleanup_tree = TRUE, echo = FALSE)
+  text <- strsplit(paste0(result$stdout, result$stderr), "\r?\n")[[1L]]
+  if (isTRUE(result$timeout)) {
+    attr(text, "status") <- 124L
+  } else if (!identical(result$status, 0L)) attr(text, "status") <- result$status
+  text
+}
+
+#' Read the Windows Wall and Monotonic Clocks
+#' @param find Interpreter discovery, injectable for offline tests.
+#' @param run Direct argument-vector runner, injectable for offline tests.
+#' @param system_root Windows installation directory.
+#' @return Finite clock readings, or an error if no trusted probe succeeds.
+#' @noRd
+.prism_clock_windows <- function(find = Sys.which, run = .prism_clock_argv,
+    system_root = Sys.getenv("SystemRoot")) {
+  # Python's monotonic clock on Windows uses QueryPerformanceCounter. Prefer
+  # its small startup overhead when available (including hosted CI runners).
+  python <- unname(find("python"))
+  if (length(python) == 1L && nzchar(python)) {
+    script <- "import time; print('%.6f %.6f' % (time.time(), time.monotonic()))"
+    result <- tryCatch(.prism_clock_command(python, c("-I", "-S", "-c", script),
+      "python-monotonic", run = run), error = function(e) NULL)
+    if (!is.null(result)) return(result)
+  }
+  executable <- file.path(system_root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+  if (!file.exists(executable))
+    stop("Windows PowerShell or a working Python is required to read the monotonic clock.", call. = FALSE)
+  script <- paste(
+    "if(-not [Diagnostics.Stopwatch]::IsHighResolution){exit 2};",
+    "$c=[Globalization.CultureInfo]::InvariantCulture;",
+    "$w=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()/1000.0;",
+    "$e=[Diagnostics.Stopwatch]::GetTimestamp()/[double][Diagnostics.Stopwatch]::Frequency;",
+    "[Console]::Out.WriteLine($w.ToString('F6',$c)+' '+$e.ToString('F6',$c))")
+  # Allow a cold PowerShell startup on a busy runner; the independent overall
+  # verification and per-request timing limits still reject slow evidence.
+  .prism_clock_command(executable,
+    c("-NoLogo", "-NoProfile", "-NonInteractive", "-Command", script),
+    "windows-stopwatch", run = run, timeout = 10L)
+}
+
 #' Read Wall Time and a Genuine Monotonic Counter Together
 #' @return A list containing finite wall and elapsed seconds plus their source.
 .prism_clock_now <- function() {
   # R's proc.time() elapsed component shares the adjustable wall clock on
   # some platforms. Use an independent OS counter for detecting clock jumps.
-  if (.Platform$OS.type == "windows") {
-    executable <- file.path(Sys.getenv("SystemRoot"), "System32",
-      "WindowsPowerShell", "v1.0", "powershell.exe")
-    if (!file.exists(executable))
-      stop("Windows PowerShell is required to read the monotonic clock.", call. = FALSE)
-    script <- paste(
-      "if(-not [Diagnostics.Stopwatch]::IsHighResolution){exit 2};",
-      "$c=[Globalization.CultureInfo]::InvariantCulture;",
-      "$w=[DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()/1000.0;",
-      "$e=[Diagnostics.Stopwatch]::GetTimestamp()/[double][Diagnostics.Stopwatch]::Frequency;",
-      "[Console]::Out.WriteLine($w.ToString('F6',$c)+' '+$e.ToString('F6',$c))")
-    return(.prism_clock_command(executable,
-      c("-NoLogo", "-NoProfile", "-NonInteractive", "-Command", shQuote(script)),
-      "windows-stopwatch"))
-  }
+  if (.Platform$OS.type == "windows") return(.prism_clock_windows())
   if (file.exists("/proc/uptime")) {
     line <- readLines("/proc/uptime", n = 1L, warn = FALSE)
     elapsed <- as.double(strsplit(line, " ", fixed = TRUE)[[1L]][[1L]])
@@ -233,6 +276,7 @@ prism_check_clock <- function(timeout = 10L, tolerance = 60,
     Google = "https://www.google.com/generate_204",
     Cloudflare = "https://www.cloudflare.com/")
   started <- read_now()
+  same_source <- function(stamp) identical(stamp$source, started$source)
   observations <- do.call(rbind, lapply(names(sources), function(source) {
     before <- read_now()
     # External exception text could contain proxy credentials. Keep only a
@@ -250,7 +294,8 @@ prism_check_clock <- function(timeout = 10L, tolerance = 60,
       uncertainty_seconds = duration / 2 + 1,
       accepted = FALSE, fatal = FALSE, reason = "HTTPS request unavailable",
       stringsAsFactors = FALSE)
-    if (duration < 0 || duration > timeout + 4 ||
+    if (!same_source(before) || !same_source(after) ||
+        duration < 0 || duration > timeout + 4 ||
         abs(wall_duration - duration) > 1) {
       row$fatal <- TRUE
       row$reason <- "wall clock changed or request exceeded its time limit"
@@ -280,10 +325,9 @@ prism_check_clock <- function(timeout = 10L, tolerance = 60,
   }))
   finished <- read_now()
   elapsed <- finished$elapsed - started$elapsed
-  # Eight bounded OS-counter reads add at most 24 seconds on Windows;
-  # the Linux reader is a small local read. Including network time, the
-  # complete verifier remains below a minute at the maximum timeout.
-  if (elapsed < 0 || elapsed > 3 * timeout + 24 ||
+  # Preserve the original total evidence window, even if an individual
+  # cold-starting subprocess was given more time to return.
+  if (!same_source(finished) || elapsed < 0 || elapsed > 3 * timeout + 24 ||
       abs((finished$wall - started$wall) - elapsed) > 1)
     .prism_clock_stop("Clock changed or verification exceeded its total time limit.", observations)
   if (any(observations$fatal))

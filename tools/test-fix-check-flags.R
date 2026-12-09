@@ -91,14 +91,23 @@ test_fix_check_flags <- function() {
   stopifnot("revalidating another build must remove this tool's obsolete declaration" =
     identical(removed$status, "not needed") && identical(.prism_flag_bytes(profile), original))
 
+  stopifnot("unset, empty and whitespace-only known flags have no tokens" =
+    all(vapply(c(NA_character_, "", "  \t "), function(value)
+      identical(.prism_check_flag_tokens(value), character()), logical(1L))),
+    "nonempty flags retain their order" = identical(.prism_check_flag_tokens(
+      "  -Wpedantic \t -Wconversion  "), c("-Wpedantic", "-Wconversion")))
   new_profile <- file.path(directory, "new-user-directory", "check.Renviron")
+  canonical <- .prism_check_path(new_profile)
   Sys.setenv(R_CHECK_ENVIRON = new_profile)
   inherit <- active <- TRUE
   created <- repair()
   stopifnot("a new profile must be created without a fictitious old backup" =
-    file.exists(new_profile) && is.null(created$backup))
+    file.exists(new_profile) && is.null(created$backup),
+    "profile identity must survive creation under a previously absent directory" =
+      identical(canonical, .prism_check_path(new_profile)) && identical(canonical, created$profile))
   invisible(repair("undo"))
-  stopifnot("undo must remove an otherwise empty tool-created file" = !file.exists(new_profile))
+  stopifnot("undo must remove an otherwise empty tool-created file" = !file.exists(new_profile),
+    "profile identity must survive removal" = identical(canonical, .prism_check_path(new_profile)))
   Sys.setenv(R_CHECK_ENVIRON = "")
   failed(function() repair(), "R_CHECK_ENVIRON disables")
 

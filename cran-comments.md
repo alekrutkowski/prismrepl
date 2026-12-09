@@ -1,6 +1,6 @@
 ## Submission
 
-prismrepl 0.7.0.9013 supports R >= 4.5.0. It provides an explicitly started terminal
+prismrepl 0.7.0.9014 supports R >= 4.5.0. It provides an explicitly started terminal
 console with structured output, editing, completion, documentation and object
 inspection. Command prefixes are selected from characters that cannot begin a
 standalone R expression, and preferences can be retained between sessions.

@@ -8,7 +8,7 @@ Run in the extracted repository directory's parent (adjust the folder name as ne
 
 ```sh
 R CMD build prismrepl-main
-R CMD check --as-cran --no-manual prismrepl_0.7.0.9013.tar.gz
+R CMD check --as-cran --no-manual prismrepl_0.7.0.9014.tar.gz
 ```
 
 Remove `--no-manual` once LaTeX is working to check the complete PDF manual.
@@ -68,7 +68,11 @@ Previous failures and fixes are retained in [VALIDATION.md](../VALIDATION.md).
 
 Tests using optional packages skip when they are unavailable in ordinary checks.
 The separate Windows/Linux reader CI jobs set `PRISM_REQUIRE_IMPORT_READERS=1`
-and explicitly install optional readers including Arrow, fst, qs2 and readODS.
+and explicitly install and preflight all optional readers, including Arrow, fst,
+qs2, readODS and foreign. They run `R CMD check --no-manual` with the full
+installed library because `--as-cran` hides packages declared in `Enhances`.
+The ordinary ten-platform/R-version check matrix and the six native release
+builds still use `--as-cran`. Both reader jobs fail on warnings or errors.
 A missing required reader is then an error rather than a skip. Genuine POR and
 XLSM fixture tests still explicitly skip if those sample files are absent from
 the installed upstream packages; extension routing is always tested. No external
@@ -83,7 +87,7 @@ benchmark script for both. In Bash, with the working directory at the repository
 ```sh
 mkdir -p "$HOME/prism-benchmark/baseline" "$HOME/prism-benchmark/candidate"
 R CMD INSTALL -l "$HOME/prism-benchmark/baseline" /path/to/prismrepl_0.6.10.tar.gz
-R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9013.tar.gz
+R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9014.tar.gz
 R_LIBS="$HOME/prism-benchmark/baseline" Rscript --vanilla tools/benchmark-enhancements.R baseline.tsv
 R_LIBS="$HOME/prism-benchmark/candidate" Rscript --vanilla tools/benchmark-enhancements.R candidate.tsv
 Rscript --vanilla tools/compare-enhancements.R baseline.tsv candidate.tsv

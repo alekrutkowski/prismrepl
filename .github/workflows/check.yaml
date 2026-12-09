@@ -135,6 +135,11 @@ jobs:
         os: [ubuntu-24.04, windows-2022]
     env:
       PRISM_REQUIRE_IMPORT_READERS: '1'
+      # --as-cran forces a Suggests-only test library, hiding Enhances.
+      # The ordinary check matrix above retains --as-cran.
+      _R_CHECK_SUGGESTS_ONLY_: 'false'
+      _R_CHECK_DEPENDS_ONLY_: 'false'
+      _R_CHECK_NO_RECOMMENDED_: 'false'
       _R_CHECK_CRAN_INCOMING_REMOTE_: false
       GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
     steps:
@@ -155,8 +160,10 @@ jobs:
             any::readODS
             any::foreign
           needs: check
+      - name: Verify all import readers can load before checking
+        run: Rscript tools/check-import-readers.R
       - uses: r-lib/actions/check-r-package@v2
         with:
-          args: 'c("--as-cran", "--no-manual")'
+          args: 'c("--no-manual")'
           error-on: '"warning"'
           check-dir: '"check-readers"'
