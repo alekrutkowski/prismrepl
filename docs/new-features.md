@@ -178,7 +178,7 @@ A batch stops if a reader errors; earlier successful imports remain available.
 | Stata DTA           | `haven::read_dta()`; labelled values, modern Stata formats supported by haven                                |
 | SPSS SAV, ZSAV, POR | `haven` format-specific readers                                                                              |
 | SAS SAS7BDAT, XPT   | `haven` format-specific readers                                                                              |
-| Parquet, Feather    | `arrow` format-specific readers                                                                              |
+| Parquet, Feather    | `arrow::read_parquet()`, `arrow::read_ipc_file()`                                                                              |
 | FST                 | `fst::read_fst()`                                                                                            |
 | QS2                 | `qs2::qs_read()`                                                                                             |
 | QDATA               | `qs2::qd_read()`                                                                                             |

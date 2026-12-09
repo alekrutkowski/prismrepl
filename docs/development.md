@@ -91,8 +91,8 @@ For CRAN, build the submission archive with R. From the repository root:
 
 ```sh
 R CMD build .
-python3 tools/check-source-archive.py prismrepl_0.7.0.9014.tar.gz
-R CMD check --as-cran prismrepl_0.7.0.9014.tar.gz
+python3 tools/check-source-archive.py prismrepl_0.7.0.9015.tar.gz
+R CMD check --as-cran prismrepl_0.7.0.9015.tar.gz
 ```
 
 To rebuild a trusted convenience source archive without the full checkout, use
@@ -130,7 +130,7 @@ installation you check with, then continue using the ordinary check command:
 
 ```sh
 Rscript --no-init-file --no-site-file tools/fix-check-flags.R --apply
-R CMD check --as-cran prismrepl_0.7.0.9014.tar.gz
+R CMD check --as-cran prismrepl_0.7.0.9015.tar.gz
 ```
 
 The standalone download `prismrepl-fix-check-flags.R` contains the same tool
@@ -172,7 +172,7 @@ clock lookup. If its services are unavailable, the optional audited driver
 verifies UTC independently before running the complete check:
 
 ```sh
-Rscript --no-init-file --no-site-file tools/check-package.R prismrepl_0.7.0.9014.tar.gz
+Rscript --no-init-file --no-site-file tools/check-package.R prismrepl_0.7.0.9015.tar.gz
 ```
 
 The standalone `prismrepl-check.R` includes the driver and its helpers in one
@@ -208,7 +208,7 @@ setup tool and the audited driver's profile, clock and failure handling.
 
 ### Binary release workflow
 
-Tagging `v0.7.0.9014` builds six compiled packages and creates a **draft** GitHub
+Tagging `v0.7.0.9015` builds six compiled packages and creates a **draft** GitHub
 Release only if every target passes its check and build. `workflow_dispatch`
 builds downloadable CI artifacts without creating a release. Its R-version
 selector also supports the latest R 4.5 patch or exact R 4.5.0, so older-R users

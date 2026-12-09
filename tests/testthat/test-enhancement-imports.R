@@ -271,9 +271,12 @@ test_that("Parquet and Feather use Arrow with real typed data", {
   d <- withr::local_tempdir()
   data <- data.frame(id = 1:3, text = c("a", "b", NA_character_))
   p <- file.path(d, "data.parquet"); arrow::write_parquet(data, p)
-  f <- file.path(d, "data.feather"); arrow::write_feather(data, f)
+  f <- file.path(d, "data.feather")
+  expect_no_warning(arrow::write_ipc_file(data, f))
+  expect_identical(.import_file(f)$reader, "arrow::read_ipc_file")
+  expect_no_warning(got <- import_fixture(f))
   expect_equal(as.data.frame(import_fixture(p)), data)
-  expect_equal(as.data.frame(import_fixture(f)), data)
+  expect_equal(as.data.frame(got), data)
 })
 
 test_that("fst reader round trips a real file", {

@@ -9,7 +9,7 @@
   yml = "yaml::read_yaml", yaml = "yaml::read_yaml", toml = "RcppTOML::parseTOML",
   dta = "haven::read_dta", sav = "haven::read_sav", zsav = "haven::read_sav",
   por = "haven::read_por", sas7bdat = "haven::read_sas", xpt = "haven::read_xpt",
-  parquet = "arrow::read_parquet", feather = "arrow::read_feather", fst = "fst::read_fst",
+  parquet = "arrow::read_parquet", feather = "arrow::read_ipc_file", fst = "fst::read_fst",
   qs2 = "qs2::qs_read", qdata = "qs2::qd_read", dbf = "foreign::read.dbf")
 
 #' Split pasted local paths without interpreting Windows backslashes.

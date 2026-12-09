@@ -61,10 +61,31 @@ local({
     result
   }
 
-  before <- list(options = options(), environment = Sys.getenv(),
-    locale = Sys.getlocale(), timezone = Sys.getenv("TZ", unset = NA_character_),
-    seed_exists = exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE))
-  if (before$seed_exists) before$seed <- get(".Random.seed", envir = .GlobalEnv)
+  snapshot <- function() {
+    out <- list(options = options(), environment = as.list(Sys.getenv()),
+      locale = Sys.getlocale(), timezone = Sys.getenv("TZ", unset = NA_character_),
+      seed_exists = exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE))
+    if (out$seed_exists) out$seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+    out
+  }
+  assert_unchanged <- function(before, label) {
+    after <- snapshot()
+    changed <- function(a, b) {
+      keys <- union(names(a), names(b))
+      keys[!vapply(keys, function(key) identical(a[[key]], b[[key]]), logical(1L))]
+    }
+    # Report names only; never dump options or environment values, which may
+    # contain credentials on CI. Named comparisons ignore enumeration order.
+    opts <- changed(before$options, after$options)
+    vars <- changed(before$environment, after$environment)
+    assert(!length(opts), paste0(label, ": changed options: ", paste(opts, collapse = ", ")))
+    assert(!length(vars), paste0(label, ": changed environment variables: ", paste(vars, collapse = ", ")))
+    assert(identical(before$locale, after$locale) && identical(before$timezone, after$timezone),
+      paste(label, "must preserve locale and timezone"))
+    assert(identical(before$seed_exists, after$seed_exists) && identical(before$seed, after$seed),
+      paste(label, "must preserve R random-number state"))
+  }
+  before <- snapshot()
 
   # Test actual transport arguments without opening a socket.
   requests <- list()
@@ -139,20 +160,6 @@ local({
     run = bad_counter, system_root = root), error = identity), "error"),
     "Windows invalid counter output must fail closed")
   unlink(root, recursive = TRUE)
-  # CI already installs processx. Exercise the real direct-argv transport
-  # with an isolated Python interpreter when available, even on POSIX.
-  python <- unname(Sys.which(if (.Platform$OS.type == "windows") "python" else "python3"))
-  if (nzchar(python) && requireNamespace("processx", quietly = TRUE)) {
-    actual <- env$.prism_clock_command(python,
-      c("-I", "-S", "-c", "import time; print('%.6f %.6f' % (time.time(), time.monotonic()))"),
-      "python-monotonic", run = env$.prism_clock_argv)
-    assert(is.finite(actual$elapsed) && abs(actual$wall - as.double(Sys.time())) < 10,
-      "direct argv transport must capture the real clock output")
-  }
-  native_counter <- env$.prism_clock_now()
-  assert(is.finite(native_counter$wall) && is.finite(native_counter$elapsed) &&
-    native_counter$source %in% c("linux-proc-uptime", "windows-stopwatch", "python-monotonic"),
-    "the host must provide an independent native monotonic counter without network access")
 
   switched <- reader()
   position <- 0L
@@ -231,13 +238,72 @@ local({
   assert(inherits(tryCatch(run(timeout = 11L), error = function(e) e), "error"),
     "callers must not exceed the bounded network budget")
 
-  assert(identical(options(), before$options) && identical(Sys.getenv(), before$environment) &&
-    identical(Sys.getlocale(), before$locale) &&
-    identical(Sys.getenv("TZ", unset = NA_character_), before$timezone),
-    "verification must not change options, environment, locale or timezone")
-  assert(identical(exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE), before$seed_exists) &&
-    (!before$seed_exists || identical(get(".Random.seed", envir = .GlobalEnv), before$seed)),
-    "cache keys must not change R random-number state")
+  assert_unchanged(before, "mocked clock verification")
+
+  # Test preservation even when a subprocess helper modifies caller state or
+  # throws. Exercise both an existing and a previously absent setting.
+  fixture <- function(command, args, timeout, error_on_status, cleanup_tree, echo) {
+    stopifnot(identical(timeout, 3L), identical(error_on_status, FALSE),
+      identical(cleanup_tree, TRUE), identical(echo, FALSE))
+    options(digits = 4L, prism.clock.test.option = TRUE)
+    Sys.setenv(PRISM_CLOCK_TEST_NEW = "fixture")
+    Sys.unsetenv("PRISM_CLOCK_TEST_EXISTING")
+    set.seed(123L)
+    if (identical(command, "fail")) stop("fixture failure", call. = FALSE)
+    if (identical(command, "timeout")) return(list(stdout = "", stderr = "",
+      status = NA_integer_, timeout = TRUE))
+    list(stdout = sprintf("%.6f %.6f\n", origin, 123.5), stderr = "",
+      status = 0L, timeout = FALSE)
+  }
+  (function() {
+    previous <- Sys.getenv("PRISM_CLOCK_TEST_EXISTING", unset = NA_character_)
+    on.exit(if (is.na(previous)) Sys.unsetenv("PRISM_CLOCK_TEST_EXISTING") else
+      Sys.setenv(PRISM_CLOCK_TEST_EXISTING = previous), add = TRUE)
+    Sys.setenv(PRISM_CLOCK_TEST_EXISTING = "preserve me")
+    fixture_before <- snapshot()
+    actual <- env$.prism_clock_argv("success", character(), TRUE, TRUE, 3L, run = fixture)
+    assert(identical(actual, sprintf("%.6f %.6f", origin, 123.5)),
+      "state preservation must not alter captured output")
+    assert_unchanged(fixture_before, "successful subprocess")
+    assert(inherits(tryCatch(env$.prism_clock_argv("fail", character(), TRUE, TRUE,
+      3L, run = fixture), error = identity), "error"), "subprocess errors must propagate")
+    assert_unchanged(fixture_before, "failed subprocess")
+    timed <- env$.prism_clock_argv("timeout", character(), TRUE, TRUE, 3L, run = fixture)
+    assert(identical(attr(timed, "status"), 124L), "timeout must retain its failure status")
+    assert_unchanged(fixture_before, "timed-out subprocess")
+    # Exercise the branch with an existing seed as well. Restore the fixture's
+    # own setup on exit, independently of the probe under test.
+    if (fixture_before$seed_exists) on.exit(assign(".Random.seed", fixture_before$seed,
+      envir = .GlobalEnv), add = TRUE) else on.exit({
+        if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE))
+          rm(".Random.seed", envir = .GlobalEnv)
+      }, add = TRUE)
+    set.seed(987L)
+    seeded <- snapshot()
+    invisible(env$.prism_clock_argv("success", character(), TRUE, TRUE, 3L, run = fixture))
+    assert_unchanged(seeded, "subprocess with existing RNG state")
+  })()
+  assert_unchanged(before, "state-preservation fixtures")
+
+  # Namespace initialization is not a clock check. Initialize the installed
+  # subprocess dependency explicitly, then retain the full invariance checks
+  # for actual probes separately from the mocked/network-free verification.
+  stopifnot("the installed processx dependency must load" = requireNamespace("processx", quietly = TRUE))
+  before_real <- snapshot()
+  # Exercise real direct argv even on POSIX, where the normal probe uses /proc.
+  python <- unname(Sys.which(if (.Platform$OS.type == "windows") "python" else "python3"))
+  if (nzchar(python)) {
+    actual <- env$.prism_clock_command(python,
+      c("-I", "-S", "-c", "import time; print('%.6f %.6f' % (time.time(), time.monotonic()))"),
+      "python-monotonic", run = env$.prism_clock_argv)
+    assert(is.finite(actual$elapsed) && abs(actual$wall - as.double(Sys.time())) < 10,
+      "direct argv transport must capture the real clock output")
+  }
+  native_counter <- env$.prism_clock_now()
+  assert(is.finite(native_counter$wall) && is.finite(native_counter$elapsed) &&
+    native_counter$source %in% c("linux-proc-uptime", "windows-stopwatch", "python-monotonic"),
+    "the host must provide an independent native monotonic counter without network access")
+  assert_unchanged(before_real, "real clock probes")
   cat("Clock verification: ", cases, " offline assertions passed on R ",
     as.character(getRversion()), ". No network requests made.\n", sep = "")
 })

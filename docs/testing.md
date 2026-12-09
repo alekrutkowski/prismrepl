@@ -8,7 +8,7 @@ Run in the extracted repository directory's parent (adjust the folder name as ne
 
 ```sh
 R CMD build prismrepl-main
-R CMD check --as-cran --no-manual prismrepl_0.7.0.9014.tar.gz
+R CMD check --as-cran --no-manual prismrepl_0.7.0.9015.tar.gz
 ```
 
 Remove `--no-manual` once LaTeX is working to check the complete PDF manual.
@@ -76,7 +76,17 @@ builds still use `--as-cran`. Both reader jobs fail on warnings or errors.
 A missing required reader is then an error rather than a skip. Genuine POR and
 XLSM fixture tests still explicitly skip if those sample files are absent from
 the installed upstream packages; extension routing is always tested. No external
-files or network services are needed during test execution.
+files or network services are needed during test execution. The Feather fixture
+uses Arrow IPC (the current Feather V2 format) and asserts that writing and
+importing it issue no warnings, rather than suppressing deprecations.
+
+The standard check workflow runs the four offline developer-tool tests as
+independent steps after the package and terminal checks. Each runs if the
+architecture and dependency setup succeeded, even if a different check
+failed. These tests are still required to pass. Clock tests distinguish
+one-time dependency initialization from clock verification and check that
+success, error and timeout paths preserve caller options, environment and RNG
+state. Failure diagnostics identify changed names, never their values.
 
 ## Compare responsiveness against the 0.6 baseline
 
@@ -87,7 +97,7 @@ benchmark script for both. In Bash, with the working directory at the repository
 ```sh
 mkdir -p "$HOME/prism-benchmark/baseline" "$HOME/prism-benchmark/candidate"
 R CMD INSTALL -l "$HOME/prism-benchmark/baseline" /path/to/prismrepl_0.6.10.tar.gz
-R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9014.tar.gz
+R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9015.tar.gz
 R_LIBS="$HOME/prism-benchmark/baseline" Rscript --vanilla tools/benchmark-enhancements.R baseline.tsv
 R_LIBS="$HOME/prism-benchmark/candidate" Rscript --vanilla tools/benchmark-enhancements.R candidate.tsv
 Rscript --vanilla tools/compare-enhancements.R baseline.tsv candidate.tsv

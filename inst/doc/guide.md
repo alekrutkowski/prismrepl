@@ -1,6 +1,6 @@
 # Prism REPL guide
 
-Version 0.7.0.9014.
+Version 0.7.0.9015.
 
 Generated from the repository documentation. Developer-only links open the source repository.
 
@@ -69,7 +69,7 @@ source archive:
 
 ```r
 install.packages(c("cli", "processx", "rlang", "stringi", "utf8"))
-install.packages("prismrepl_0.7.0.9014.tar.gz", repos = NULL, type = "source")
+install.packages("prismrepl_0.7.0.9015.tar.gz", repos = NULL, type = "source")
 prismrepl::repl()
 ```
 
@@ -1838,7 +1838,7 @@ A batch stops if a reader errors; earlier successful imports remain available.
 | Stata DTA           | `haven::read_dta()`; labelled values, modern Stata formats supported by haven                                |
 | SPSS SAV, ZSAV, POR | `haven` format-specific readers                                                                              |
 | SAS SAS7BDAT, XPT   | `haven` format-specific readers                                                                              |
-| Parquet, Feather    | `arrow` format-specific readers                                                                              |
+| Parquet, Feather    | `arrow::read_parquet()`, `arrow::read_ipc_file()`                                                                              |
 | FST                 | `fst::read_fst()`                                                                                            |
 | QS2                 | `qs2::qs_read()`                                                                                             |
 | QDATA               | `qs2::qd_read()`                                                                                             |

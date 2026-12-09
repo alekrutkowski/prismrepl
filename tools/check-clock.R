@@ -39,12 +39,42 @@
 #' @param args Separate, unquoted arguments.
 #' @param stdout,stderr Capture selectors for the command runner interface.
 #' @param timeout Maximum wait in seconds.
+#' @param run Process runner, injectable for offline tests. When omitted,
+#'   processx is initialized before entering the state-preserving scope.
 #' @return Captured output with nonzero exit status attached on failure.
 #' @noRd
-.prism_clock_argv <- function(executable, args, stdout, stderr, timeout) {
-  stopifnot("processx is required for direct Windows argument passing" =
-    requireNamespace("processx", quietly = TRUE))
-  result <- processx::run(executable, args, timeout = as.integer(timeout),
+.prism_clock_argv <- function(executable, args, stdout, stderr, timeout, run = NULL) {
+  if (is.null(run)) {
+    stopifnot("processx is required for direct Windows argument passing" =
+      requireNamespace("processx", quietly = TRUE))
+    run <- processx::run
+  }
+  # Namespace initialization is ordinary dependency setup. The actual probe
+  # must not leave changes in the caller: older and newer subprocess libraries
+  # can initialize helpers, change options or use RNG for process identifiers.
+  # Restore only changed entries; do not print environment values or reload
+  # namespaces. This is developer-only code, never on a REPL hot path.
+  old_options <- options()
+  old_env <- as.list(Sys.getenv())
+  had_seed <- exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+  if (had_seed) seed <- get(".Random.seed", envir = .GlobalEnv, inherits = FALSE)
+  changed <- function(a, b) {
+    keys <- union(names(a), names(b))
+    keys[!vapply(keys, function(key) identical(a[[key]], b[[key]]), logical(1L))]
+  }
+  on.exit({
+    keys <- changed(old_options, options())
+    if (length(keys)) options(structure(lapply(keys, function(key) old_options[[key]]), names = keys))
+    keys <- changed(old_env, as.list(Sys.getenv()))
+    added <- setdiff(keys, names(old_env))
+    if (length(added)) Sys.unsetenv(added)
+    restore <- intersect(keys, names(old_env))
+    if (length(restore)) do.call(Sys.setenv, old_env[restore])
+    if (had_seed) assign(".Random.seed", seed, envir = .GlobalEnv)
+    else if (exists(".Random.seed", envir = .GlobalEnv, inherits = FALSE))
+      rm(".Random.seed", envir = .GlobalEnv)
+  }, add = TRUE)
+  result <- run(executable, args, timeout = as.integer(timeout),
     error_on_status = FALSE, cleanup_tree = TRUE, echo = FALSE)
   text <- strsplit(paste0(result$stdout, result$stderr), "\r?\n")[[1L]]
   if (isTRUE(result$timeout)) {
@@ -245,7 +275,8 @@
 #' least two independently operated sources must agree. A valid response with
 #' excessive clock skew, stale cache evidence, or a clock jump fails the check.
 #' Network failures never count as verification. No system, locale, RNG,
-#' environment or R CMD check settings are changed.
+#' environment or R CMD check settings are changed by verification itself.
+#' A first use of processx on Windows may initialize its namespace and dependencies.
 #'
 #' @param timeout Integer per-request limit, from one to ten seconds.
 #' @param tolerance Maximum permitted clock difference, greater than zero and

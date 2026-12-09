@@ -50,20 +50,15 @@ jobs:
           use-public-rspm: true
           Ncpus: '2'
       - name: Verify native R architecture
+        id: architecture
         run: Rscript tools/verify-platform.R
       - uses: r-lib/actions/setup-r-dependencies@v2
+        id: dependencies
         with:
           extra-packages: any::rcmdcheck
           needs: check
       - name: Verify preference isolation for the complete test suite
         run: Rscript tools/test-settings-isolation.R
-      - name: Verify local check tools without network requests
-        shell: bash
-        run: |
-          Rscript --no-init-file --no-site-file tools/test-check-clock.R
-          Rscript --no-init-file --no-site-file tools/test-check-profile.R
-          Rscript --no-init-file --no-site-file tools/test-check-package.R
-          Rscript --no-init-file --no-site-file tools/test-fix-check-flags.R
       - uses: r-lib/actions/check-r-package@v2
         with:
           args: 'c("--as-cran", "--no-manual")'
@@ -124,6 +119,26 @@ jobs:
         run: |
           python3 tools/test-source-archive.py
           python3 tools/test-release-manifest.py
+
+      # Run these independent checks even after a later-stage failure. A
+      # failed diagnostic still fails the job, but must not hide R CMD check
+      # results or prevent the other developer-tool tests from running.
+      - name: Verify clock verification offline
+        if: ${{ !cancelled() && steps.architecture.outcome == 'success' && steps.dependencies.outcome == 'success' }}
+        shell: bash
+        run: Rscript --no-init-file --no-site-file tools/test-check-clock.R
+      - name: Verify scoped check profiles offline
+        if: ${{ !cancelled() && steps.architecture.outcome == 'success' && steps.dependencies.outcome == 'success' }}
+        shell: bash
+        run: Rscript --no-init-file --no-site-file tools/test-check-profile.R
+      - name: Verify check driver offline
+        if: ${{ !cancelled() && steps.architecture.outcome == 'success' && steps.dependencies.outcome == 'success' }}
+        shell: bash
+        run: Rscript --no-init-file --no-site-file tools/test-check-package.R
+      - name: Verify persistent compiler-flag repair offline
+        if: ${{ !cancelled() && steps.architecture.outcome == 'success' && steps.dependencies.outcome == 'success' }}
+        shell: bash
+        run: Rscript --no-init-file --no-site-file tools/test-fix-check-flags.R
 
 
   reader-check:

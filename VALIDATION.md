@@ -1,3 +1,47 @@
+# Validation of prismrepl 0.7.0.9015
+
+Based on the supplied R package checks run 48275887672, attempt 1, for
+0.7.0.9014. All ten standard matrix jobs reached the offline clock test and
+stopped at its combined options/environment/locale/timezone assertion; none
+reached the package check. Both full-library optional-reader jobs reached
+`Status: OK`: Windows 7754 passes, 0 failures, 2 warnings, 4 skips; Linux
+7765 passes, 0 failures, 2 warnings, 2 skips. Both warnings are the Arrow
+26.0 Feather read/write deprecations. These are previous-run results, not
+results for the current candidate.
+
+- Clock tests separate mocked verification from dependency initialization and
+  real subprocess integration. The bounded direct-argument runner restores
+  changed option/environment entries and the previous RNG state on success,
+  timeout or error. Assertions remain strict and identify changed setting
+  names without printing values. New injected-runner cases exercise the
+  cleanup paths. TLS, freshness, source quorum, timeout and clock-skew
+  requirements remain unchanged. The supplied log does not identify which
+  individual setting changed; first-use dependency initialization and
+  subprocess side effects are addressed separately.
+- Feather imports use `arrow::read_ipc_file()`. The real fixture uses
+  `arrow::write_ipc_file()` and explicitly requires warning-free writes and
+  reads. Both APIs also existed before Arrow 26; in older versions they were
+  aliases for the Feather functions. The current reader also supports legacy
+  Feather V1 while upstream retains support. No warning suppression is used.
+- The standard check workflow runs package validation before the four offline
+  developer-tool checks. The latter run independently when architecture and
+  dependency setup succeeded, even if a different check fails. No check is
+  marked continue-on-error, and the original warning/error gates, platform
+  matrices, source-archive gate and release workflow are retained.
+
+Completed here: 6 documentation tests, 10 source archive tests, 11 release
+manifest tests, 5 PTY readiness tests (32 Python tests total), native key and
+mouse parser tests, YAML parsing and workflow matrix/condition inspection.
+Only the Feather registry entry changes in production R; native code and
+mandatory dependencies are unchanged. The new R tests and subsequent hosted
+workflow stages have not been executed for 0.7.0.9015. The supplied run did not
+reach live terminal probes or the standard source-archive checks, so their
+status cannot be inferred. No measured performance equivalence is claimed.
+The convenience source-format tarball must still be rebuilt with `R CMD build`
+before checking. No fabricated build metadata is inserted.
+
+---
+
 # Validation of prismrepl 0.7.0.9014
 
 Targeted corrections to the supplied GitHub Actions logs, especially check run
