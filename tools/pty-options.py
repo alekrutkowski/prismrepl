@@ -134,10 +134,10 @@ def search(query):
 def resize(rows, columns):
     global phase
     phase = f"resize to {rows} rows and {columns} columns"
-    model.resize(rows, columns)
+    model.request_resize(rows, columns)
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
     os.kill(process.pid, signal.SIGWINCH)
-    collect(0.15)
+    wait_until(lambda: model.resize_target is None, f"complete redraw at {rows}x{columns}")
 
 
 def saved(field):
@@ -155,7 +155,7 @@ try:
         f'fixture <- new.env(parent=baseenv()); settings <- {path}; '
         'invisible(prismrepl::repl_settings(file=settings,theme="black",ai_provider="claude")); '
         'result <- prismrepl::repl(envir=fixture,config=prismrepl::repl_config('
-        'ui="fullscreen",color=TRUE,color_depth=16777216L,settings_file=settings,'
+        'ui="fullscreen",synchronize=TRUE,color=TRUE,color_depth=16777216L,settings_file=settings,'
         'history_file=NULL,persist=TRUE,mouse=TRUE,sidebar=FALSE,status=character(),'
         'hyperlinks=FALSE)); '
         'saved <- prismrepl::repl_settings(file=settings); '

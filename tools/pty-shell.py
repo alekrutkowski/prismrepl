@@ -57,7 +57,8 @@ def exercise(layout):
     model = Screen(30, 120)
     raw = bytearray()
     environment = dict(os.environ, TERM="xterm-256color", COLORTERM="truecolor",
-                       PRISM_SHELL_HISTORY_COMMAND=pipeline)
+                       PRISM_SHELL_HISTORY_COMMAND=pipeline,
+                       PRISM_SHELL_EXIT_GATE=str(Path(temporary.name) / "exit-approved"))
     environment.pop("NO_COLOR", None)
     executable = os.environ.get("PRISM_R", "R")
     executable = shutil.which(executable) or str(Path(executable).resolve())
@@ -163,7 +164,7 @@ def exercise(layout):
             'stopifnot(identical(fixture$observed_exit,7L),'
             'Sys.getenv("PRISM_SHELL_HISTORY_COMMAND") %in% result$history,'
             '":sh exit 7" %in% result$history);'
-            'cat("SHELL_PTY_DONE\\n");q("no")'
+            'cat("SHELL_PTY_DONE\\n");flush.console();while(!file.exists(Sys.getenv("PRISM_SHELL_EXIT_GATE"))) Sys.sleep(0.02);q("no")'
         )
         send(bootstrap + "\n")
         editor_ready()
@@ -228,8 +229,13 @@ def exercise(layout):
         submit(":quit")
         wait_until(lambda: any(line.strip() == "SHELL_PTY_DONE" for line in model.text().splitlines()),
                    "the checked shell/history completion marker")
-        assert process.wait(timeout=10) == 0
+        # Darwin revokes a controlling PTY when its session leader exits.
+        # Inspect the complete restored state while R is still alive, after
+        # repl() has returned and all semantic assertions above have passed.
+        assert process.poll() is None, "R exited before the restoration checkpoint"
         assert terminal_snapshot(slave) == original_modes, "Shell commands leaked terminal input settings"
+        Path(environment["PRISM_SHELL_EXIT_GATE"]).touch()
+        assert process.wait(timeout=10) == 0
         expected = shell_calls + 1 if layout == "fullscreen" else 0
         assert model.enters == model.leaves == expected
         assert model.alternate_scrolls == 0, model.alternate_scrolls

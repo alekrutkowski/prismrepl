@@ -1,7 +1,7 @@
 """Exercise rich help, occurrence search and leaf exploration in a real PTY.
 
 Run after installing the current package; PRISM_R selects R. The headless
-clipboard check uses an explicit mouse selection and Prism's session fallback.
+clipboard check uses an explicit mouse selection and an isolated helper.
 It does not claim to test a desktop clipboard or graphical terminal emulator.
 Only the Python standard library is required.
 """
@@ -18,9 +18,10 @@ import struct
 import subprocess
 import sys
 import termios
+import tempfile
 import time
 import unicodedata
-from pty_support import terminal_snapshot
+from pty_support import fullscreen_editor_ready, terminal_snapshot, isolated_clipboard
 
 source = Path(__file__).with_name("pty-fullscreen.py")
 model_ast = next(node for node in ast.parse(source.read_text(encoding="utf-8")).body
@@ -40,6 +41,8 @@ raw = bytearray()
 environment = dict(os.environ, TERM="xterm-256color", COLORTERM="truecolor")
 for key in ("NO_COLOR", "DISPLAY", "WAYLAND_DISPLAY", "WSL_DISTRO_NAME"):
     environment.pop(key, None)
+temporary = tempfile.TemporaryDirectory(prefix="prism-docs-clipboard-")
+clipboard = isolated_clipboard(Path(temporary.name), environment)
 process = subprocess.Popen([os.environ.get("PRISM_R", "R"), "--vanilla", "--quiet", "--interactive"],
                            stdin=slave, stdout=slave, stderr=slave, env=environment, close_fds=True)
 
@@ -60,46 +63,63 @@ def collect(seconds=0.05):
         model.feed(chunk)
 
 
-def wait_for(marker, timeout=25):
+def wait_until(predicate, description, timeout=25):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         collect()
-        if marker in model.text():
+        if predicate():
             return
         if process.poll() is not None:
             break
-    raise AssertionError(f"Missing live-screen marker {marker!r}\n{model.text()}")
+    raise AssertionError(f"Missing {description}\n{model.text()}")
+
+
+def wait_for(marker, timeout=25):
+    wait_until(lambda: marker in model.text(), repr(marker), timeout)
 
 
 def send(text):
     os.write(master, text.encode("utf-8"))
 
 
+def wait_editor(staged_prefix=None):
+    wait_until(lambda: fullscreen_editor_ready(model, raw, slave, staged_prefix),
+               "the native editor to reopen")
+
+
 def expression(text):
+    wait_editor()
+    previous_frame = model.sync_frames
     send("\x1b[200~" + text + "\x1b[201~")
-    collect(0.08)
+    wait_until(lambda: model.sync_frames > previous_frame and
+               fullscreen_editor_ready(model, raw, slave, text[:min(12, len(text))]),
+               "a complete pasted draft")
     send("\r")
 
 
 def search(text):
-    send("/" + text + "\r")
-    wait_for("Match 1/")
-    collect(0.1)
+    send("/" + text)
+    wait_until(lambda: "Search: " + text in model.text().splitlines()[-1],
+               f"entered search {text!r}")
+    send("\r")
+    wait_until(lambda: "Match 1/" in model.text() and
+               "Search:" not in model.text().splitlines()[-1],
+               f"applied search {text!r}")
     count = re.search(r"Match 1/(\d+)", model.text())
     assert count, model.text()
     return int(count.group(1))
 
 
 def resize(rows, columns):
-    model.resize(rows, columns)
+    model.request_resize(rows, columns)
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
     os.kill(process.pid, signal.SIGWINCH)
-    collect(0.15)
+    wait_until(lambda: model.resize_target is None, f"complete redraw at {rows}x{columns}")
 
 
 def close_viewer():
     send("q")
-    wait_for("PRISM REPL")
+    wait_editor()
     assert model.enters == 1 and model.leaves == 0, (model.enters, model.leaves)
 
 
@@ -108,13 +128,13 @@ try:
     bootstrap = (
         'fixture <- new.env(parent=baseenv());fixture$alpha <- 12345L;'
         'fixture$tom <- "caf\\u00e9 \\u03bc";'
-        'prismrepl::repl(envir=fixture,config=prismrepl::repl_config(ui="fullscreen",'
-        'color=TRUE,color_depth=16777216L,settings_file=NULL,persist=FALSE,history_file=NULL,'
+        'prismrepl::repl(envir=fixture,config=prismrepl::repl_config(ui="fullscreen",synchronize=TRUE,'
+        'theme="midnight",color=TRUE,color_depth=16777216L,settings_file=NULL,persist=FALSE,history_file=NULL,'
         'mouse=TRUE,sidebar=FALSE,status=character(),hyperlinks=FALSE));'
         'cat("DOCS_PTY_DONE\\n");q("no")'
     )
     send(bootstrap + "\n")
-    wait_for("PRISM REPL")
+    wait_editor()
 
     doc_start = len(raw)
     expression(":doc base::mean")
@@ -145,13 +165,17 @@ try:
     wait_for(f"Match 1/{repeated}")
 
     # Clear highlighting and select the word Mean directly from the heading.
-    send("/\r")
-    collect(0.1)
+    send("/")
+    wait_until(lambda: "Search:" in model.text().splitlines()[-1], "clear-search prompt")
+    send("\r")
+    wait_until(lambda: "Search:" not in model.text().splitlines()[-1] and
+               "Match " not in model.text().splitlines()[-2], "cleared search")
     row = next(i for i, line in enumerate(model.text().splitlines(), 1) if "Arithmetic Mean" in line)
     line = model.text().splitlines()[row - 1]
     x = line.index("Mean") + 1
     send(f"\x1b[<0;{x};{row}M\x1b[<32;{x + 3};{row}M\x1b[<0;{x + 3};{row}m")
     wait_for("Copied")
+    assert clipboard.read_bytes() == b"Mean", "Incorrect mouse selection copied"
     send(f"\x1b[<2;{x};{row}M\x1b[<2;{x};{row}m")
     wait_for("Search: Mean")
     send("\r")
@@ -203,7 +227,7 @@ try:
     assert model.alternate_scrolls == 0, model.alternate_scrolls
     print("PASS: installed rich docs with bold/italic/syntax styles; all literal occurrences;")
     print("same-line next/previous jumps without unnecessary panning; wrapped phrase search;")
-    print("mouse copy and right-click paste into search via session clipboard; F2 and resize;")
+    print("mouse copy and right-click paste into search via isolated clipboard provider; F2 and resize;")
     print("Unicode leaf previews with finite drill-down; exact heading/data column alignment;")
     print("shared alternate screen, zero scrolling redraws, and exact terminal restoration.")
 except BaseException:
@@ -222,3 +246,4 @@ finally:
             process.wait()
     os.close(master)
     os.close(slave)
+    temporary.cleanup()

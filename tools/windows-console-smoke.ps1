@@ -80,17 +80,17 @@ function Wait-PrismCursorColor([string] $color, [int] $after = 0) {
 try {
     New-Item -ItemType Directory -Path $temporary | Out-Null
     if (-not $Rterm) {
-        $command = Get-Command Rterm.exe -ErrorAction SilentlyContinue
+        $command = Get-Command Rterm.exe -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
         if ($command) { $Rterm = $command.Source }
         else {
-            $rscript = (Get-Command Rscript.exe -ErrorAction Stop).Source
+            $rscript = (Get-Command Rscript.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
             $Rterm = (& $rscript --vanilla -e 'cat(file.path(R.home("bin"), "Rterm.exe"))').Trim()
         }
     }
     $Rterm = (Resolve-Path -LiteralPath $Rterm).Path
     $rExecutable = Join-Path (Split-Path -Parent $Rterm) 'R.exe'
     if (-not (Test-Path -LiteralPath $rExecutable)) {
-        $rExecutable = (Get-Command R.exe -ErrorAction Stop).Source
+        $rExecutable = (Get-Command R.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
     }
     # The probe deliberately starts from VT disabled and an OEM output page.
     # This makes the output-mode lifetime regression observable in CI.

@@ -6,14 +6,19 @@ function. It never starts R or opens a terminal.
 import ast
 import contextlib
 import io
+import os
+import subprocess
+import tempfile
+from unittest import mock
 import runpy
+import re
 import termios
 from types import SimpleNamespace
 import codecs
 from pathlib import Path
 import unicodedata
 import unittest
-from pty_support import matches_repl_prompt
+from pty_support import fullscreen_editor_ready, isolated_clipboard, matches_repl_prompt
 
 
 TOOLS = Path(__file__).resolve().parent
@@ -149,14 +154,90 @@ class PromptReadinessTests(unittest.TestCase):
         self.assertEqual(calls, ["first.py", "second.py", "second.py"])
         self.assertIn("FAIL: first.py (exit 1)", output.getvalue())
 
+    def test_synchronized_frame_is_not_visible_until_complete(self):
+        model = Screen(8, 34)
+        model.feed(b"\x1b[?1049h" + frame("[1] r>"))
+        before = model.text()
+        model.feed(b"\x1b[?2026h\x1b[2J\x1b[1;1Hnewline")
+        self.assertEqual(model.text(), before)
+        self.assertEqual(model.sync_frames, 0)
+        model.feed(b"\x1b[?2026")
+        self.assertEqual(model.text(), before)
+        model.feed(b"l")
+        self.assertIn("newline", model.text())
+        self.assertEqual(model.sync_frames, 1)
+
+    def test_old_size_frame_is_checked_at_old_geometry(self):
+        model = Screen(32, 132)
+        model.feed(b"\x1b[?1049h")
+        def repaint(rows):
+            body = b"\x1b[?2026h\x1b[2J" + b"".join(
+                f"\x1b[{i};1Hrow {i}\x1b[K".encode() for i in range(1, rows + 1))
+            return body + b"\x1b[?25h\x1b[?2026l"
+        model.request_resize(24, 55)
+        model.feed(repaint(32))
+        self.assertEqual((model.rows, model.columns), (32, 132))
+        self.assertEqual(model.resize_target, (24, 55))
+        self.assertFalse(model.bad_cursor)
+        new = repaint(24)
+        model.feed(new[:-1])
+        self.assertEqual(model.rows, 32)
+        model.feed(new[-1:])
+        self.assertEqual((model.rows, model.columns), (24, 55))
+        self.assertIsNone(model.resize_target)
+        self.assertIn("row 24", model.text())
+        self.assertFalse(model.bad_cursor)
+        # A real out-of-bounds paint after the new frame still fails.
+        model.feed(b"\x1b[25;1H")
+        self.assertEqual(model.bad_cursor, [(24, 0, 24, 55)])
+
+    def test_editor_waits_for_native_mode_and_paste_open(self):
+        model = Screen(8, 90)
+        model.feed(b"\x1b[?1049h" + frame("[6] r> :files /tmp"))
+        raw = bytearray(b"\x1b[?2004h\x1b[?2004l")
+        with mock.patch("pty_support.termios.tcgetattr", return_value=[0, 0, 0, 0]) as mode:
+            self.assertFalse(fullscreen_editor_ready(model, raw, 123, ":files"))
+            raw.extend(b"\x1b[?2004h")
+            mode.return_value = [0, 0, 0, termios.ICANON | termios.ECHO]
+            self.assertFalse(fullscreen_editor_ready(model, raw, 123, ":files"))
+            mode.return_value = [0, 0, 0, 0]
+            self.assertTrue(fullscreen_editor_ready(model, raw, 123, ":files"))
+            self.assertFalse(fullscreen_editor_ready(model, raw, 123))
+            model.feed(b"\x1b[4;1H\xe2\x86\xaa folder with spaces\x1b[4;22H")
+            self.assertTrue(fullscreen_editor_ready(model, raw, 123, ":files"))
+            self.assertFalse(fullscreen_editor_ready(model, raw, 123, ":source"))
+            model.feed(frame("[7] r>"))
+            self.assertTrue(fullscreen_editor_ready(model, raw, 123))
+            model.feed(b"\x1b[?25l")
+            self.assertFalse(fullscreen_editor_ready(model, raw, 123))
+
+    def test_isolated_clipboard_roundtrip(self):
+        with tempfile.TemporaryDirectory() as directory:
+            env = dict(os.environ)
+            clipboard = isolated_clipboard(Path(directory), env)
+            value = "Mean café 漢字\n".encode()
+            subprocess.run(["wl-copy"], input=value, env=env, check=True)
+            self.assertEqual(clipboard.read_bytes(), value)
+            result = subprocess.run(["wl-paste", "--no-newline"], env=env,
+                                    check=True, stdout=subprocess.PIPE)
+            self.assertEqual(result.stdout, value)
+
     def test_windows_workflows_use_explicit_r_executable(self):
         for name in ("check.yaml", "release.yaml"):
             text = (TOOLS.parent / ".github/workflows" / name).read_text(encoding="utf-8")
             # Both Windows installation steps must resolve an application, not
             # PowerShell's built-in case-insensitive alias R -> Invoke-History.
-            self.assertIn("Get-Command R.exe -CommandType Application -ErrorAction Stop", text)
+            self.assertIn("Get-Command R.exe -CommandType Application -TotalCount 1 -ErrorAction Stop", text)
             self.assertIn("& $rExecutable CMD INSTALL .", text)
-            self.assertNotRegex(text, r"shell: pwsh\n(?:[ ]{8,}[^\n]*\n)*?[ ]+R CMD INSTALL")
+            for block in text.split("\n      - "):
+                if "shell: pwsh" in block:
+                    self.assertNotIn("\n          R CMD INSTALL", block)
+            self.assertIn("$failedProbes += $probe", text)
+            self.assertIn("if ($failedProbes.Count -gt 0) { throw", text)
+        for name in ("windows-console-smoke.ps1", "windows-launch-smoke.ps1"):
+            text = (TOOLS / name).read_text(encoding="utf-8")
+            for match in re.findall(r"Get-Command R(?:script|term)?\.exe[^\n)]*", text):
+                self.assertIn("-CommandType Application -TotalCount 1", match)
 
 
 if __name__ == "__main__":

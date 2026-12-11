@@ -40,9 +40,9 @@ function Send-Prism([string] $text) {
 }
 try {
     New-Item -ItemType Directory -Path $directory | Out-Null
-    $rscript = (Get-Command Rscript.exe -ErrorAction Stop).Source
+    $rscript = (Get-Command Rscript.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
     if (-not $Rterm) {
-        $cmd = Get-Command Rterm.exe -ErrorAction SilentlyContinue
+        $cmd = Get-Command Rterm.exe -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
         if ($cmd) { $Rterm = $cmd.Source }
         else { $Rterm = (& $rscript --vanilla -e 'cat(file.path(R.home("bin"), "Rterm.exe"))').Trim() }
     }

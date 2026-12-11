@@ -71,15 +71,24 @@ jobs:
         env:
           PRISM_TEST_CLIPBOARD: '1'
         run: |
-          $rExecutable = (Get-Command R.exe -CommandType Application -ErrorAction Stop).Source
+          $rExecutable = (Get-Command R.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
           & $rExecutable CMD INSTALL .
           if ($LASTEXITCODE -ne 0) { throw 'Package installation failed' }
           Rscript tools/test-appearance-independence.R
           if ($LASTEXITCODE -ne 0) { throw 'Appearance independence verification failed' }
           Rscript tools/test-cran-worker.R
           if ($LASTEXITCODE -ne 0) { throw 'Completion worker verification failed' }
-          ./tools/windows-console-smoke.ps1
-          ./tools/windows-launch-smoke.ps1
+          $failedProbes = @()
+          foreach ($probe in @('./tools/windows-console-smoke.ps1', './tools/windows-launch-smoke.ps1')) {
+            Write-Host "=== Terminal probe: $probe ==="
+            try {
+              & $probe
+            } catch {
+              $failedProbes += $probe
+              Write-Host "FAIL: ${probe}: $_"
+            }
+          }
+          if ($failedProbes.Count -gt 0) { throw "Windows terminal probes failed: $($failedProbes -join ', ')" }
       - name: Verify the full-screen terminal before release
         if: runner.os != 'Windows'
         run: |

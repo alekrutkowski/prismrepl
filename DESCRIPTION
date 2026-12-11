@@ -1,6 +1,6 @@
 Package: prismrepl
 Title: Snappy and Rich Terminal Console
-Version: 0.7.0.9017
+Version: 0.7.0.9018
 Authors@R: person("Alek", "Rutkowski", email = "alek.rutkowski@gmail.com",
     role = c("aut", "cre", "cph"))
 Author: Alek Rutkowski [aut, cre, cph]

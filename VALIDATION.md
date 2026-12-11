@@ -1,3 +1,50 @@
+# Validation of prismrepl 0.7.0.9018
+
+GitHub Actions run 48758622638 (attempt 1, 0.7.0.9017, 11 December 2026)
+reported `Status: OK` in all twelve package checks. All four Ubuntu
+configurations passed all fifteen live terminal probes. The four Windows jobs
+failed before installation because `Get-Command R.exe -CommandType Application`
+returned two executable paths, passed together as one command name. The macOS
+ARM64 job passed 12/15 probes; Intel passed 11/15. Remaining failures:
+
+- Both macOS shell probes attempted a terminal ioctl after their controlling
+  session leader had exited (`ENOTTY`). The test now compares every restored
+  termios field after `repl()` returns and before allowing R to exit. No flag
+  masking, exception suppression or input flushing has been introduced.
+- Both documentation probes expected midnight RGB values while the automatic
+  theme was paper. The probe selects midnight explicitly and tests real mouse
+  copy/paste through a private clipboard helper, without touching the desktop.
+- The ARM64 fullscreen probe interpreted a queued 32-row frame against a
+  24-row viewport. The Intel options probe inspected an incomplete resized
+  frame. Synchronized updates and a complete new-height repaint handshake
+  preserve geometry validation for old and new frames.
+- The Intel files probe showed a continuation row instead of an executed
+  `:files` command, consistent with submitting CR while the native reader
+  was being reopened. Check the actual tty flags, bracketed-paste lifetime,
+  active draft and completed paste before submitting. Use the same readiness
+  guard in the affected documentation and fullscreen probes.
+
+Both workflows and the Windows probe scripts now limit executable lookup to
+one application. Both independent Windows terminal probes run before the
+workflow reports aggregate failure. Package checks, archive gates, all
+platform targets and live terminal probes are retained. The optional
+synchronized-output setting is enabled in four probes; the remaining probes
+continue exercising ordinary non-synchronized output. No production R or C
+source code is changed.
+
+Local validation: 43 Python tests (7 documentation, 12 archive, 11 release
+manifest and 13 terminal-readiness fixtures); real Linux PTY restoration and
+queued-input test; native key/mouse parser; Python syntax and workflow YAML;
+56 unchanged runtime files. Offline fixtures verify partial synchronized
+frames, delayed old-size frames, real invalid cursor coordinates, actual
+native-mode readiness and clipboard helper byte round trips. Live R, Windows
+PowerShell/ConPTY and macOS execution have not been repeated here. Windows
+probe failures beyond the executable lookup were not reached in the supplied
+logs. The convenience source archive still needs genuine R CMD build before
+CRAN check; no build timestamp is fabricated.
+
+---
+
 # Validation of prismrepl 0.7.0.9017
 
 The supplied GitHub Actions run 48331320112 (attempt 1, 0.7.0.9016)

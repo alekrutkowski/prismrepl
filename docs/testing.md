@@ -8,7 +8,7 @@ Run in the extracted repository directory's parent (adjust the folder name as ne
 
 ```sh
 R CMD build prismrepl-main
-R CMD check --as-cran --no-manual prismrepl_0.7.0.9017.tar.gz
+R CMD check --as-cran --no-manual prismrepl_0.7.0.9018.tar.gz
 ```
 
 Remove `--no-manual` once LaTeX is working to check the complete PDF manual.
@@ -66,10 +66,23 @@ message is transcript content and may scroll away; the prefix probe checks
 it on startup and tests the persistent status hint after changing the prefix.
 
 Windows workflow installation steps resolve `R.exe` as an application because
-PowerShell's case-insensitive `r` alias invokes command history. POSIX workflows
-run independent terminal probes through `tools/run-terminal-probes.py`, which
-reports every failed probe and returns a nonzero exit status if any failed.
+PowerShell's case-insensitive `r` alias invokes command history. Use `-TotalCount 1`
+when resolving R executables: hosted Windows images can have multiple paths for
+one executable, and passing the resulting array to `&` is invalid. The Windows
+console and launcher probes and the POSIX `tools/run-terminal-probes.py` runner
+report each independent probe failure and fail the job if any probe fails.
 Installation and prerequisite checks still fail immediately on error.
+
+The full-screen, option, documentation and file-browser probes enable optional
+synchronized output to inspect complete frames instead of partial PTY reads.
+During a resize, the VT model retains the old geometry for queued old-size
+frames until a complete repaint at the new size arrives. Cursor bounds are still
+checked. Before sending a command from a reopened editor, check its real native
+tty flags, current draft and bracketed-paste lifetime. The rich-documentation
+probe explicitly selects the midnight palette and uses a private clipboard
+helper. The shell probe checks the full restored terminal state after `repl()`
+returns, while the controlling R process is still alive: Darwin can revoke the
+slave device when the session leader exits.
 
 Run the offline readiness fixtures with `python3 tools/test-pty-options-ready.py`
 on POSIX. They exercise the actual readiness predicates with simulated terminal
@@ -122,7 +135,7 @@ benchmark script for both. In Bash, with the working directory at the repository
 ```sh
 mkdir -p "$HOME/prism-benchmark/baseline" "$HOME/prism-benchmark/candidate"
 R CMD INSTALL -l "$HOME/prism-benchmark/baseline" /path/to/prismrepl_0.6.10.tar.gz
-R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9017.tar.gz
+R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9018.tar.gz
 R_LIBS="$HOME/prism-benchmark/baseline" Rscript --vanilla tools/benchmark-enhancements.R baseline.tsv
 R_LIBS="$HOME/prism-benchmark/candidate" Rscript --vanilla tools/benchmark-enhancements.R candidate.tsv
 Rscript --vanilla tools/compare-enhancements.R baseline.tsv candidate.tsv

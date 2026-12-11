@@ -19,7 +19,7 @@ import termios
 import time
 import unicodedata
 import statistics
-from pty_support import terminal_snapshot
+from pty_support import fullscreen_editor_ready, terminal_snapshot
 
 
 class Screen:
@@ -41,12 +41,38 @@ class Screen:
         self.cursor_colors = []
         self.bad_cursor = []
         self.alternate_scrolls = 0
+        self.sync_frames = 0
+        self.resize_target = None
 
     def resize(self, rows, columns):
         self.rows, self.columns = rows, columns
         self.cells = [[" "] * columns for _ in range(rows)]
         self.row = min(self.row, rows - 1)
         self.column = min(self.column, columns - 1)
+
+    def request_resize(self, rows, columns):
+        """Keep old geometry until the first complete redraw at the new height.
+
+        A PTY write can be split across reads, and a frame produced before a
+        resize may still be in the output queue. The affected probes enable
+        synchronized output to distinguish complete updates from such fragments.
+        Every cursor position is still validated against its frame geometry.
+        """
+        assert self.resize_target is None
+        assert rows != self.rows, "Resize handshake requires a changed row count"
+        self.resize_target = (rows, columns)
+
+    def _begin_frame(self, payload):
+        if self.resize_target is None or "\x1b[2J" not in payload:
+            return
+        import re
+        rows, columns = self.resize_target
+        addressed = [int(x) for x in re.findall(r"\x1b\[(\d+);1H", payload)]
+        # A full repaint addresses every row in order, followed by a cursor
+        # position. Do not silently drop old or malformed frames.
+        if addressed[:rows] == list(range(1, rows + 1)) and max(addressed) == rows:
+            self.resize(rows, columns)
+            self.resize_target = None
 
     def text(self):
         return "\n".join("".join(row).rstrip() for row in self.cells)
@@ -79,6 +105,8 @@ class Screen:
                               for row in saved[:self.rows]]
                 self.cells += [[" "] * self.columns for _ in range(self.rows - len(self.cells))]
             self.alternate = False
+        elif private and body == "2026" and final == "l":
+            self.sync_frames += 1
         elif private and body == "25" and final in ("h", "l"):
             self.cursor_visible = final == "h"
         elif final in ("H", "f"):
@@ -126,6 +154,13 @@ class Screen:
                         end += 1
                     if end == len(self.pending):
                         break
+                    if self.pending[index:end + 1] == "\x1b[?2026h":
+                        # Commit a synchronized frame only once its end marker
+                        # arrives. Predicates cannot see half-painted screens.
+                        frame_end = self.pending.find("\x1b[?2026l", end + 1)
+                        if frame_end < 0:
+                            break
+                        self._begin_frame(self.pending[end + 1:frame_end])
                     self.csi(self.pending[index + 2:end], self.pending[end])
                     index = end + 1
                     continue
@@ -241,19 +276,25 @@ def paste(text):
 
 
 def expression(text):
-    paste(text)
+    wait_until(lambda: fullscreen_editor_ready(model, raw, slave), "native editor ready")
+    previous_frame = model.sync_frames
+    send("\x1b[200~" + text + "\x1b[201~")
+    wait_until(lambda: model.sync_frames > previous_frame and
+               fullscreen_editor_ready(model, raw, slave, text[:min(12, len(text))]),
+               "complete pasted draft")
     send("\r")
 
 
 def resize(rows, columns):
-    model.resize(rows, columns)
+    model.request_resize(rows, columns)
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
     os.kill(process.pid, signal.SIGWINCH)
+    wait_until(lambda: model.resize_target is None, f"complete redraw at {rows}x{columns}")
 
 
 try:
     wait_screen(">")
-    code = ('initial_cfg <- prismrepl::repl_config(ui="fullscreen",color=TRUE,'
+    code = ('initial_cfg <- prismrepl::repl_config(ui="fullscreen",color=TRUE,synchronize=TRUE,'
             'sidebar=TRUE,editor_height=6L,status=c("directory","objects","packages"),'
             'confirm=FALSE,link_context=FALSE);'
             'stopifnot(!file.exists(initial_cfg$settings_file));'
@@ -272,6 +313,8 @@ try:
         assert first_theme == "paper", initial_saved
     wait_until(lambda: model.cursor_color == ("#000000" if first_theme == "paper" else "#FFFFFF")
                and model.cursor_visible, "visible cursor contrasting with initial theme")
+
+    wait_until(lambda: fullscreen_editor_ready(model, raw, slave), "first native input prompt")
 
     # Actual typed keys insert pairs and consume their generated closers once.
     send("paired_value <- sum(c(1, 2))")
@@ -294,6 +337,7 @@ try:
 
     # A complete first line must remain editable after Ctrl+J, including on
     # terminals where Alt+Enter is intercepted before it reaches R.
+    wait_until(lambda: fullscreen_editor_ready(model, raw, slave), "empty draft after cancellation")
     paste("multi_value <- 20")
     send(b"\n")
     collect(0.1)
@@ -304,6 +348,7 @@ try:
 
     # Response time is measured from key delivery to the final cursor update.
     # This is recorded rather than asserted against machine-dependent limits.
+    wait_until(lambda: fullscreen_editor_ready(model, raw, slave), "editor ready for latency test")
     paste("latency_probe")
     latencies = []
     for _ in range(12):
@@ -342,6 +387,7 @@ try:
 
     expression('cat(sprintf("SCROLL_%03d\\n", seq_len(70)))')
     wait_screen("SCROLL_070")
+    wait_until(lambda: fullscreen_editor_ready(model, raw, slave), "editor ready for scroll test")
     paste("kept_scroll <- 1")
     send("\x1b[5~")
     wait_screen("lines above live")
@@ -357,6 +403,7 @@ try:
     send("\x03")
     collect(0.2)
 
+    wait_until(lambda: fullscreen_editor_ready(model, raw, slave), "editor ready for resize test")
     paste('pending <- c("kept", "through resize"); cat("RESIZE_", "BUFFER_OK\\n", sep="")')
     resize(14, 55)
     wait_screen("F2 keys")
@@ -371,6 +418,7 @@ try:
     # expression. SGR mouse coordinates are one-based terminal cells.
     resize(24, 55)
     wait_screen("F2 keys")
+    wait_until(lambda: fullscreen_editor_ready(model, raw, slave), "editor ready for mouse test")
     paste('invisible("0123456789012345678901234567890123456789"); '
           'mouse_value <- "ab界e\u0301cd"; cat("MOUSE_", mouse_value, "\\n", sep="")')
     wait_screen("mouse_value")
@@ -493,7 +541,7 @@ try:
                                stdin=slave, stdout=slave, stderr=slave,
                                env=environment, close_fds=True)
     wait_screen(">")
-    restart = ('restart_cfg <- prismrepl::repl_config(ui="fullscreen",color=TRUE,'
+    restart = ('restart_cfg <- prismrepl::repl_config(ui="fullscreen",color=TRUE,synchronize=TRUE,'
                'sidebar=TRUE,editor_height=6L,confirm=FALSE);'
                'stopifnot(identical(restart_cfg$rainbow,FALSE),identical(restart_cfg$autopair,FALSE),'
                'identical(restart_cfg$ai_provider,"chatgpt"));'
@@ -513,6 +561,7 @@ try:
     expression('stop(paste0("CHATGPT_", "RESTART"))')
     wait_screen("Explain with ChatGPT")
     assert any(link.startswith("https://chatgpt.com/?q=") for link in model.links), model.links
+    wait_until(lambda: fullscreen_editor_ready(model, raw, slave), "editor ready after error")
     paste("restart_value <- 40")
     send("\x1bOS")
     collect(0.1)

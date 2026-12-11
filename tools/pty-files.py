@@ -20,7 +20,7 @@ import tempfile
 import termios
 import time
 import unicodedata
-from pty_support import terminal_snapshot
+from pty_support import fullscreen_editor_ready, terminal_snapshot
 
 
 source = Path(__file__).with_name("pty-fullscreen.py")
@@ -114,9 +114,18 @@ def send(text):
     os.write(master, text.encode("utf-8"))
 
 
+def wait_editor(staged_prefix=None):
+    wait_until(lambda: fullscreen_editor_ready(model, raw, slave, staged_prefix),
+               f"live editor with draft prefix {staged_prefix!r}")
+
+
 def expression(text):
+    wait_editor()
+    previous_frame = model.sync_frames
     send("\x1b[200~" + text + "\x1b[201~")
-    collect(0.06)
+    wait_until(lambda: model.sync_frames > previous_frame and
+               fullscreen_editor_ready(model, raw, slave, text[:min(12, len(text))]),
+               "complete pasted draft in the native editor")
     send("\r")
 
 
@@ -126,10 +135,11 @@ def click(x, y):
 
 def cancel():
     send("\x03")
-    collect(0.08)
+    wait_editor()
 
 
 def sidebar_click(label):
+    wait_editor()
     matches = [(row, line.find(label)) for row, line in enumerate(model.text().splitlines())
                if line.find(label) > model.columns // 2]
     assert matches, (label, model.text())
@@ -147,26 +157,26 @@ try:
     bootstrap = (
         'fixture <- new.env(parent=baseenv()); '
         'invisible(lapply(seq_len(80L),function(i)assign(sprintf("object%03d",i),i,envir=fixture))); '
-        'prismrepl::repl(envir=fixture,config=prismrepl::repl_config(ui="fullscreen",'
+        'prismrepl::repl(envir=fixture,config=prismrepl::repl_config(ui="fullscreen",synchronize=TRUE,'
         'color=TRUE,color_depth=16777216L,settings_file=NULL,persist=FALSE,mouse=TRUE,'
         'sidebar=TRUE,status=c("directory","objects","packages"),hyperlinks=FALSE));'
         'cat("FILES_PTY_DONE\\n");q("no")'
     )
     send(bootstrap + "\n")
-    wait_for("PRISM REPL")
+    wait_editor()
     wait_for("FILES")
     assert all(section in model.text() for section in ("WORKSPACE", "PACKAGES", "FILES")), model.text()
     assert "folder with spaces/" in model.text(), model.text()
 
     # Sidebar short clicks only stage an editable command, even with 80 objects.
     sidebar_click("folder with spaces/")
-    wait_for("r> :cd ")
+    wait_editor(":cd")
     assert "folder with spaces" in model.text()
     cancel()
     expression(f'stopifnot(identical(getwd(),{json.dumps(str(root))}));cat(paste0("SIDEBAR_","CWD_SAFE\\n"))')
     wait_for("SIDEBAR_CWD_SAFE")
     sidebar_click("a root.R")
-    wait_for("r> :files ")
+    wait_editor(":files")
     assert "a root.R" in model.text()
     assert "ROOT_SCRIPT_MUST_NOT_EXECUTE" not in model.text()
     cancel()
@@ -196,7 +206,7 @@ try:
     send("\x1b")
     wait_until(lambda: "Read-only preview" not in model.text(), "directory after preview")
     send("c")
-    wait_for("r> :cd ")
+    wait_editor(":cd")
     cancel()
     expression(f'stopifnot(identical(getwd(),{json.dumps(str(root))}));cat(paste0("FILES_","CWD_STAGED_ONLY\\n"))')
     wait_for("FILES_CWD_STAGED_ONLY")
@@ -205,16 +215,16 @@ try:
     expression(":files " + str(folder))
     wait_files()
     send("c")
-    wait_for("r> :cd ")
+    wait_editor(":cd")
     send("\r")
-    collect(0.1)
+    wait_editor()
     expression(f'stopifnot(identical(getwd(),{json.dumps(str(folder))}));cat(paste0("CWD_","APPROVED\\n"))')
     wait_for("CWD_APPROVED")
     expression(":files " + str(script))
     wait_files()
     wait_for("Read-only preview")
     send("s")
-    wait_for("r> :source ")
+    wait_editor(":source")
     assert not sentinel.exists(), "Staging :source executed the script"
     cancel()
     expression(f'stopifnot(!file.exists({json.dumps(str(sentinel))}));cat(paste0("SOURCE_","CANCELLED\\n"))')
@@ -222,7 +232,7 @@ try:
     expression(":files " + str(script))
     wait_files()
     send("s")
-    wait_for("r> :source ")
+    wait_editor(":source")
     assert not sentinel.exists()
     send("\r")
     wait_until(sentinel.exists, "the explicitly approved source side effect")
@@ -268,7 +278,7 @@ try:
                    str(previews) in model.text().splitlines()[1],
                    "the parent directory after a Unicode text preview")
         send("q")
-        wait_for("PRISM REPL")
+        wait_editor()
 
     # A textual-looking suffix must not make real NUL-bearing binary data text.
     binary_log = previews / "binary.log"
@@ -281,7 +291,7 @@ try:
     send("\x1b")
     wait_until(lambda: "Read-only preview" not in model.text(), "the directory after a binary preview")
     send("q")
-    wait_for("PRISM REPL")
+    wait_editor()
     assert all(path.read_bytes() == content for path, content in original_files.items()), \
         "File browsing changed fixture bytes"
 
@@ -289,6 +299,7 @@ try:
     expression('cat(paste0("COPY_","A 12345\\nCOPY_","B 67890\\n"))')
     wait_for("COPY_A 12345")
     wait_for("COPY_B 67890")
+    wait_editor()
     lines = model.text().splitlines()
     a = next((i, line.index("12345")) for i, line in enumerate(lines) if line.strip().startswith("COPY_A 12345"))
     b = next((i, line.index("67890")) for i, line in enumerate(lines) if line.strip().startswith("COPY_B 67890"))
@@ -299,7 +310,7 @@ try:
     wait_until(lambda: clipboard.exists() and clipboard.read_bytes() == b"12345\n67890",
                "rectangular copy from transcript through the clipboard provider")
     send("\x1b[<2;5;30M\x1b[<2;5;30m")
-    wait_for("r> 12345")
+    wait_editor("12345")
     wait_for("67890")
     assert "EDIT" in model.text().splitlines()[0], model.text()
     cancel()
