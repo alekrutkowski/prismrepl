@@ -30,24 +30,35 @@ local({
     }
   }
 
-  # Do not open the console here: R has not yet restored .RData, called .First
-  # or attached its default packages. later's automatic global event loop runs
-  # callbacks at the top-level prompt. Ordinary scripted R remains ordinary R.
+  # Startup has not yet restored .RData, called .First or attached default
+  # packages. On Windows Rterm runs its own reader on a separate thread while
+  # processing idle events; a later callback at that point competes for input.
+  # Enter from a completed top-level task instead, when Rterm is not reading.
   if (interactive()) {
-    if (!requireNamespace("later", quietly = TRUE) ||
+    started <- FALSE
+    launch <- function() {
+      if (started) return(invisible(NULL))
+      started <<- TRUE
+      tryCatch(prismrepl::repl(),
+        interrupt = function(e) message("Prism launch interrupted; returning to R."),
+        error = function(e) message("Prism could not start: ", conditionMessage(e)))
+      invisible(NULL)
+    }
+    if (.Platform$OS.type == "windows") {
+      # An explicit, one-shot first expression avoids both a second reader
+      # and overriding .First, which can itself be restored from .RData.
+      # Any other first expression leaves ordinary R in control.
+      base::addTaskCallback(function(expr, value, ok, visible) {
+        if (isTRUE(ok) && (identical(expr, 0) || identical(expr, 0L))) launch()
+        FALSE
+      }, name = "prismrepl-launch")
+      message("Prism launcher: type 0 and press Enter to start Prism.")
+    } else if (!requireNamespace("later", quietly = TRUE) ||
         utils::packageVersion("later") < "1.4.6") {
       message("Prism launcher requires the optional 'later' package (1.4.6 or newer). ",
               "Install it from the ordinary R prompt, or call prismrepl::repl() directly.")
     } else {
-      started <- FALSE
-      later::later(function() {
-        if (started) return(invisible(NULL))
-        started <<- TRUE
-        tryCatch(prismrepl::repl(),
-          interrupt = function(e) message("Prism launch interrupted; returning to R."),
-          error = function(e) message("Prism could not start: ", conditionMessage(e)))
-        invisible(NULL)
-      }, delay = 0, loop = later::global_loop())
+      later::later(launch, delay = 0, loop = later::global_loop())
     }
   }
   invisible(NULL)

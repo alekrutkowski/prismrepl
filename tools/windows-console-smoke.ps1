@@ -46,7 +46,24 @@ function Wait-PrismText([string] $marker, [int] $After = 0) {
     throw "Missing console output '$marker' (Rterm $state, captured $($session.Snapshot().Length) characters).`n$tail"
 }
 
-function Send-PrismExpression([string] $code) {
+# Read the actual cursor row from CONOUT$, with native input mode verified.
+# ConPTY's differential output may omit unchanged prompt text; an old
+# transcript marker alone cannot prove a new editor has opened.
+function Wait-PrismDraft([string] $draft = '') {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $pattern = '^\s*\[\d+\] r>\s*' + [regex]::Escape($draft.TrimEnd()) + '\s*(?:[\u2502|].*)?$'
+    $row = ''
+    while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        if ($session.HasExited) { break }
+        $row = $session.CurrentRow()
+        if ($row -match $pattern) { return }
+        Start-Sleep -Milliseconds 50
+    }
+    throw "Native editor did not reach draft '$draft'; last cursor row: $row"
+}
+
+function Send-PrismExpression([string] $code, [string] $Staged = '') {
+    Wait-PrismDraft $Staged
     $session.SendLiteral("$esc[200~" + $code + "$esc[201~")
     Start-Sleep -Milliseconds 100
     $session.SendKey(13, 13, 0)
@@ -134,7 +151,7 @@ try {
     $paths = (ConvertTo-Json -InputObject ($firstData.Replace('\', '/')) -Compress) + "`n" +
         (ConvertTo-Json -InputObject ($secondData.Replace('\', '/')) -Compress)
     $importOffset = $session.Snapshot().Length
-    Send-PrismExpression $paths
+    Send-PrismExpression $paths -Staged "/import"
     Wait-PrismText '[3] r> ' $importOffset
     Send-PrismExpression 'stopifnot(identical(`2026 first data.txt`, "first"), identical(`second-file.txt`, "second")); cat(paste0("FIRST_", "IMPORT_OK\n"))'
     Wait-PrismText 'FIRST_IMPORT_OK'
@@ -180,16 +197,16 @@ try {
     Wait-PrismText 'SHELL_ARGS_one two_three four' $shellOffset
     Wait-PrismText 'Press Enter to return to Prism' $shellOffset
     $resumeOffset = $session.Snapshot().Length
-    $session.Send("`r")
-    Wait-PrismText 'r> ' $resumeOffset
+    $session.SendOrdinaryKey(13, 13, 0)
+    Wait-PrismDraft
 
     $shellOffset = $session.Snapshot().Length
     Send-PrismExpression ':shell exit /b 7'
     Wait-PrismText 'Shell exited with status 7.' $shellOffset
     Wait-PrismText 'Press Enter to return to Prism' $shellOffset
     $resumeOffset = $session.Snapshot().Length
-    $session.Send([string][char]3)
-    Wait-PrismText 'r> ' $resumeOffset
+    $session.SendOrdinaryKey(67, 3, 8)
+    Wait-PrismDraft
     Send-PrismExpression 'stopifnot(identical(.Last.value,7L)); cat(paste0("SHELL_", "RECOVERED\n"))'
     Wait-PrismText 'SHELL_RECOVERED' $resumeOffset
     Write-Host 'PASS: shell arguments, status and recovery.'
@@ -235,6 +252,7 @@ try {
     Wait-PrismText ('UNICODE_' + $objectValue)
 
     # Enter inside bracketed paste cannot submit the buffer.
+    Wait-PrismDraft
     $session.SendLiteral("$esc[200~cat(paste0(`"PASTE_`", 99, `"\n`"))`n$esc[201~")
     Start-Sleep -Milliseconds 250
     if ((Get-PrismPlainText $session.Snapshot()).Contains('PASTE_99')) {
@@ -244,6 +262,7 @@ try {
     Wait-PrismText 'PASTE_99'
 
     # A complete expression followed by Ctrl+J stays in the multiline editor.
+    Wait-PrismDraft
     $session.SendLiteral('cat(paste0("CTRLJ_", 40, "\n"))')
     $session.SendKey(74, 10, 8)
     Start-Sleep -Milliseconds 250
@@ -256,6 +275,7 @@ try {
     Wait-PrismText 'CTRLJ_SECOND_2'
 
     # Undo a deliberately invalid second paste and verify actual evaluation.
+    Wait-PrismDraft
     $journalOffset = $session.Snapshot().Length
     $session.SendLiteral("$esc[200~" + 'cat(paste0("JOURNAL_", 6 * 7, "\n"))' + "$esc[201~")
     Start-Sleep -Milliseconds 100
@@ -266,6 +286,7 @@ try {
     $session.SendKey(13, 13, 0)
     Wait-PrismText 'JOURNAL_42' $journalOffset
     # Redo a removed expression via the native Ctrl+Y key path.
+    Wait-PrismDraft
     $journalOffset = $session.Snapshot().Length
     $session.SendLiteral("$esc[200~" + 'cat(paste0("REDO_", 21 * 2, "\n"))' + "$esc[201~")
     Start-Sleep -Milliseconds 100
@@ -277,6 +298,7 @@ try {
     Wait-PrismText 'REDO_42' $journalOffset
 
     # Verify a long single logical line really reaches R, including its tail.
+    Wait-PrismDraft
     $longOffset = $session.Snapshot().Length
     $longCode = 'cat(paste0("LONG_", nchar("' + ('a' * 12000) + 'TAIL"), "\n"))'
     $session.SendLiteral("$esc[200~" + $longCode + "$esc[201~")
@@ -285,6 +307,7 @@ try {
     Wait-PrismText 'LONG_12004' $longOffset
 
     # Clear all logical lines with Alt+U, then type a fresh expression.
+    Wait-PrismDraft
     $session.SendLiteral("$esc[200~" + "stop('must not run')`ninvalid(" + "$esc[201~")
     Start-Sleep -Milliseconds 100
     $session.SendKey(85, 117, 2)
@@ -293,20 +316,24 @@ try {
     Wait-PrismText 'CLEAR_42'
 
     # Cancel an incomplete expression, then confirm the console remains usable.
-    $session.SendLiteral('this_must_not_run(')
+    Wait-PrismDraft
+    $session.SendLiteral("$esc[200~" + 'this_must_not_run(' + "$esc[201~")
+    Wait-PrismDraft 'this_must_not_run('
     $session.SendKey(67, 3, 8)
-    Start-Sleep -Milliseconds 150
+    Wait-PrismDraft
     Send-PrismExpression 'cat(paste0("CANCEL_", 21 * 2, "\n"))'
     Wait-PrismText 'CANCEL_42'
 
     Send-PrismExpression 'prism_completion_object <- 17L; cat(paste0("READY_", "COMPLETION", "\n"))'
     Wait-PrismText 'READY_COMPLETION'
+    Wait-PrismDraft
     $session.SendLiteral('cat(paste0("COMPLETION_", prism_completion_o')
     $session.SendKey(9, 9, 0)
     Start-Sleep -Milliseconds 100
     $session.SendLiteral(', "\n"))')
     $session.SendKey(13, 13, 0)
     Wait-PrismText 'COMPLETION_17'
+    Wait-PrismDraft
     $session.SendLiteral('cat(paste0("PIPE_", 1:3')
     $session.SendKey(77, 109, 2)
     Start-Sleep -Milliseconds 100
@@ -338,10 +365,12 @@ try {
     if (-not $session.WaitForExit(10000) -or $session.ExitCode -ne 0) {
         throw 'The R process did not exit successfully.'
     }
+    $session.FinishOutput()
     $cursorControls = [regex]::Matches($session.Snapshot(),
         '\x1b\](12;[^\x07\x1b]*|112)(?:\x07|\x1b\\)')
     if (-not $cursorControls.Count -or $cursorControls[$cursorControls.Count - 1].Groups[1].Value -ne '112') {
-        throw 'Leaving the REPL did not forward the cursor-color reset through ConPTY.'
+        $observed = ($cursorControls | ForEach-Object { $_.Groups[1].Value }) -join ', '
+        throw "Leaving the REPL did not forward the cursor-color reset through ConPTY. Observed OSC controls: $observed"
     }
     Write-Output 'PASS: Windows ConPTY process RAM, shell quoting/status/pause recovery, theme-aware cursor contrast and reset, buffered Unicode frames, mouse input, Ctrl+J, output lifetime, restoration, conditions, paste, completion, pipe, and resize.'
 } catch {

@@ -45,6 +45,13 @@ try {
         ('-NoLogo -NoProfile -NonInteractive -File "' + $roundtrip + '"'), $PSScriptRoot, 100, 24)
     $session.StartNativeInput($powershell, (Join-Path $PSScriptRoot 'native/windows-input-worker.ps1'))
     Wait-Transport 'NATIVE_RECORDS_READY'
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    do {
+        $row = $session.CurrentRow()
+        if ($row.Trim() -eq '[42] r>') { break }
+        Start-Sleep -Milliseconds 50
+    } while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds)
+    if ($row.Trim() -ne '[42] r>') { throw "Native screen-row round trip failed: $row" }
     $session.SendLiteral("$esc[200~aa`n" + [char]0x6f22 + [char]::ConvertFromUtf32(0x1f9ea) + "$esc[201~")
     $session.SendKey(74, 10, 8)
     $session.SendKey(13, 13, 0)

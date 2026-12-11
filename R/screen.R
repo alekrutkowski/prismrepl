@@ -56,7 +56,10 @@ screen_enter <- function(screen, config) {
 screen_leave <- function(screen) {
   stopifnot("screen must be an environment" = is.environment(screen))
   if (isTRUE(screen$active)) {
-    term_write("\033[0m\033[?25h\033[?1049l")
+    # Reset the cursor through the buffered Unicode output path before
+    # switching back to the ordinary screen. Only a tinted cursor is reset.
+    term_write("\033[0m\033[?25h\033[?1049l",
+      cursor = if (.Platform$OS.type == "windows") "" else NULL)
     term_output_screen(FALSE)
     screen$active <- FALSE
     screen$last_frame <- NULL

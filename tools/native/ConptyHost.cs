@@ -196,21 +196,47 @@ namespace PrismRepl.Tests {
         }
 
         private void AwaitWorker(string expected, int milliseconds = 20000) {
-            Task<string> response = inputWorker.StandardOutput.ReadLineAsync();
-            if (!response.Wait(milliseconds)) throw new IOException("Native input worker response timed out.");
-            if (response.Result != expected)
-                throw new IOException("Native input worker: " + (response.Result ?? "unexpected EOF"));
+            string response = ReadWorker(milliseconds);
+            if (response != expected)
+                throw new IOException("Native input worker: " + response);
         }
 
-        private void SendNative(string request) {
+        private string ReadWorker(int milliseconds = 20000) {
+            Task<string> response = inputWorker.StandardOutput.ReadLineAsync();
+            if (!response.Wait(milliseconds)) throw new IOException("Native input worker response timed out.");
+            if (response.Result == null) throw new IOException("Native input worker exited unexpectedly.");
+            return response.Result;
+        }
+
+        private string RequestNative(string request) {
             if (inputWorker == null) throw new InvalidOperationException("Native input worker not started.");
             try {
                 Task write = inputWorker.StandardInput.WriteLineAsync(request);
                 if (!write.Wait(20000)) throw new IOException("Native input worker request timed out.");
                 Task flush = inputWorker.StandardInput.FlushAsync();
                 if (!flush.Wait(20000)) throw new IOException("Native input worker flush timed out.");
-                AwaitWorker("OK");
+                return ReadWorker();
             } catch { inputWorkerFailed = true; throw; }
+        }
+
+        private void SendNative(string request) {
+            string response = RequestNative(request);
+            if (response != "OK") { inputWorkerFailed = true; throw new IOException("Native input worker: " + response); }
+        }
+
+        public void SendOrdinaryLiteral(string text) {
+            SendNative("L " + Convert.ToBase64String(Encoding.Unicode.GetBytes(text)));
+        }
+
+        public void SendOrdinaryKey(int vk, int character, int modifiers) {
+            SendNative(String.Format(CultureInfo.InvariantCulture, "O {0} {1} {2}", vk, character, modifiers));
+        }
+
+        public string CurrentRow() {
+            string response = RequestNative("ROW");
+            if (!response.StartsWith("ROW ", StringComparison.Ordinal))
+                throw new IOException("Native input worker: " + response);
+            return Encoding.Unicode.GetString(Convert.FromBase64String(response.Substring(4)));
         }
 
         public void SendKey(int vk, int character, int modifiers) {
@@ -254,6 +280,17 @@ namespace PrismRepl.Tests {
 
         public bool WaitForExit(uint milliseconds) {
             return WaitForSingleObject(process, milliseconds) == 0;
+        }
+
+        // A signaled process handle does not mean the last output frame has
+        // reached our reader. Close the pseudoconsole with its reader still
+        // draining, then require EOF before inspecting the final transcript.
+        public void FinishOutput() {
+            if (!HasExited) throw new InvalidOperationException("Child is still running.");
+            StopNativeInput();
+            if (inputWrite != IntPtr.Zero) { CloseHandle(inputWrite); inputWrite = IntPtr.Zero; }
+            if (console != IntPtr.Zero) { ClosePseudoConsole(console); console = IntPtr.Zero; }
+            if (reader != null && !reader.Join(10000)) throw new IOException("ConPTY output did not drain.");
         }
 
         public void Dispose() {

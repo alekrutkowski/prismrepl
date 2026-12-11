@@ -7,7 +7,7 @@ source archive:
 
 ```r
 install.packages(c("cli", "processx", "rlang", "stringi", "utf8"))
-install.packages("prismrepl_0.7.0.9021.tar.gz", repos = NULL, type = "source")
+install.packages("prismrepl_0.7.0.9022.tar.gz", repos = NULL, type = "source")
 prismrepl::repl()
 ```
 
@@ -44,32 +44,35 @@ install.packages(c("data.table", "openxlsx2", "readxl", "haven",
 For optional additional formats, install `readODS`, `arrow`, `fst`, `qs2` or
 `foreign` if available for your R version and platform. `fixest` supplies
 its own estimation and model-summary methods. `remotes` enables `:installgh`;
-`later` enables the optional top-level launcher. The importer never installs
+`later` enables automatic startup on Linux and macOS. The importer never installs
 packages automatically. See [all supported formats](new-features.md#import-files-directly)
 and [credits](development.md#licence-author-and-acknowledgments).
 
 ### Launch Prism directly from a terminal
 
 Create a `prismr` command to start R and open Prism **after R's normal
-startup**. The launcher runs only when requested. It uses the optional
+startup**. On Linux and macOS, the launcher uses the optional
 [`later`](https://later.r-lib.org/reference/later.html) package to schedule
-Prism at R's top-level prompt. Normal calls to `prismrepl::repl()` do not
-need `later`.
+Prism at R's top-level prompt. On Windows, type `0` and press Enter at the
+ordinary R prompt to activate Prism. Windows does not require `later`.
+Normal calls to `prismrepl::repl()` do not need `later` on any platform.
 
 **If you already use `prismr`, replace the old `start_prismrepl.R` file.**
 The old one-line profile (`prismrepl::repl()`) entered Prism too early, before
-R restored the workspace or attached its default packages. Installing this
-package alone does not overwrite your launcher or your profiles.
+R restored the workspace or attached its default packages. Windows wrappers
+that used a deferred `later` callback could also compete with Rterm's own
+keyboard reader. Installing this package alone does not overwrite your
+launcher or your profiles.
 
 #### Prepare the startup script (both platforms)
 
-Start ordinary R once, install the optional launcher dependency, and copy the
-new startup script from the installed package. The following code uses the
+Start ordinary R once, install the optional launcher dependency on POSIX,
+and copy the new startup script from the installed package. The following code uses the
 Windows user-profile directory (the usual PowerShell `$HOME`) or the Unix home
 directory. Back up your existing script first if you customized it.
 
 ```r
-install.packages("later")
+if (.Platform$OS.type != "windows") install.packages("later")
 home <- if (.Platform$OS.type == "windows") Sys.getenv("USERPROFILE") else path.expand("~")
 stopifnot(nzchar(home), dir.exists(home))
 file.copy(
@@ -79,8 +82,8 @@ file.copy(
 )
 ```
 
-The automatic launcher needs `later` version 1.4.6 or newer. Install Prism
-and `later` in the same R installation you will launch. The script is also
+Automatic POSIX startup needs `later` version 1.4.6 or newer. Install Prism
+and, on POSIX, `later` in the same R installation you will launch. The script is also
 available as `inst/launch/prismr.R` in the GitHub source folder; you can copy
 it directly instead. WSL2 uses its own Linux home, R installation and shell
 configuration, independently of native Windows.
@@ -166,6 +169,12 @@ prismr -q
 prismr --no-restore
 ```
 
+When the launcher displays its activation message, enter `0` at R's ordinary
+prompt. The first successfully evaluated expression must be the literal `0`
+(or `0L`); any other first expression leaves ordinary R in control. You can
+always enter `prismrepl::repl()` directly instead. This one-key Windows
+activation avoids an input race in Rterm without changing R's internals.
+
 #### How it works
 
 The shell wrapper supplies `R_PROFILE_USER` for that child process and passes
@@ -174,9 +183,13 @@ restores that selection and sources the original user or project profile in
 `.GlobalEnv`, rather than calling Prism immediately. With no explicit prior
 profile, it chooses `.Rprofile` in the starting directory, then R's home
 profile. R itself subsequently restores `.RData` when requested, runs `.First()`
-and attaches the configured default packages. The one-shot `later` callback
-opens Prism when R reaches the top-level prompt; a brief ordinary `>` prompt
-may appear first. It does not modify R's internal startup functions or force a
+and attaches the configured default packages. On POSIX, the one-shot `later`
+callback opens Prism when R reaches the top-level prompt; a brief ordinary
+`>` prompt may appear first. On Windows, a one-shot top-level task callback
+activates Prism only after the explicit first expression `0` has finished.
+Rterm's separate console reader is then idle. The callback is removed after
+that first task; it does not activate again after `:quit`. The launcher does
+not modify R's internal startup functions or force a
 particular set of default packages. In particular, if you deliberately set
 `options(defaultPackages = character())`, the launcher does not attach `utils`
 or `stats` against your wishes.
@@ -188,8 +201,8 @@ not edit your `.Rprofile`, `.Renviron` or environment persistently. Normal R
 launches do not use it. If a custom `.Renviron` overrides `R_PROFILE_USER`, the
 wrapper may be bypassed; run ordinary R and call `prismrepl::repl()` in that case.
 
-The callback relies on the terminal host processing `later`'s idle events. If
-Prism has not appeared at the ordinary prompt, and the startup script ran with
+On POSIX, the callback relies on the terminal host processing `later`'s idle
+events. If Prism has not appeared at the ordinary prompt, and the startup script ran with
 `later` installed, enter `later::run_now()` to dispatch the pending callback.
 If you prefer no extra dependency, launch ordinary R and run
 `prismrepl::repl()` at its prompt. Do not manually dispatch pending `later`
@@ -201,6 +214,7 @@ not start Prism. `--vanilla` or `--no-init-file` bypass the launcher profile,
 and therefore start R without Prism. See the official
 [R startup documentation](https://search.r-project.org/R/refmans/base/html/Startup.html)
 and [later callback documentation](https://later.r-lib.org/reference/later.html).
+Windows uses [R's top-level task callbacks](https://search.r-project.org/R/refmans/base/html/taskCallback.html).
 
 ### A first session
 

@@ -133,7 +133,13 @@ processing disabled and code page 437. The assertions verify that:
 uses `AttachConsole`, `CONIN$` and `WriteConsoleInputW` to queue actual key
 records without serializing them through ConPTY's VT parser. Its independent
 round-trip check uses `ReadConsoleInputW` and verifies the exact UTF-16 units
-and modifiers. The raw pipe transport check remains separate. They are excluded from the built CRAN source tarball with
+and modifiers. The raw pipe transport check remains separate. Ordinary Rterm
+input uses a separate request that waits for processed input to be disabled.
+The worker reads the current visible cursor row through `CONOUT$` for
+editor readiness; the probe drains pending output before checking the final
+cursor reset. The launcher probe uses explicit top-level activation on Windows,
+then verifies ordinary R recovery and removal of the startup callback.
+They are excluded from the built CRAN source tarball with
 the rest of `tools/`. A Windows CI result is required before describing this
 integration test as passed; running the POSIX tests does not test Windows.
 

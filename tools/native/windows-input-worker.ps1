@@ -15,6 +15,15 @@ try {
                 [PrismRepl.Tests.ConsoleInput]::WriteLiteral($TargetProcessId, $text)
             } elseif ($line -match '^K ([0-9]+) ([0-9]+) ([0-9]+)$') {
                 [PrismRepl.Tests.ConsoleInput]::WriteKey($TargetProcessId, [int]$Matches[1], [int]$Matches[2], [int]$Matches[3])
+            } elseif ($line.StartsWith('L ')) {
+                $text = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($line.Substring(2)))
+                [PrismRepl.Tests.ConsoleInput]::WriteOrdinaryLiteral($TargetProcessId, $text)
+            } elseif ($line -match '^O ([0-9]+) ([0-9]+) ([0-9]+)$') {
+                [PrismRepl.Tests.ConsoleInput]::WriteOrdinaryKey($TargetProcessId, [int]$Matches[1], [int]$Matches[2], [int]$Matches[3])
+            } elseif ($line -eq 'ROW') {
+                $row = [PrismRepl.Tests.ConsoleInput]::CurrentRow($TargetProcessId)
+                $writer.WriteLine('ROW ' + [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($row)))
+                continue
             } else { throw 'Invalid native-input request.' }
             $writer.WriteLine('OK')
         } catch {

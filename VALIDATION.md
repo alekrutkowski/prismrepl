@@ -1,3 +1,55 @@
+# Validation of prismrepl 0.7.0.9022
+
+GitHub Actions run 48822274447 (attempt 1, 0.7.0.9021, 11 December 2026):
+all 12 package checks report `Status: OK`. All 60 Ubuntu and all 30 macOS
+terminal probes pass. The four raw ConPTY transport and four independent
+native-record transport probes pass. The four Windows console probes fail
+at different later stages: the R 4.5.0 x86-64 shell Ctrl+C return, the release
+and devel x86-64 editor cancellation/recovery, and the ARM64 final cursor
+reset. All four Windows launcher probes fail, with parts of commands
+appearing in Rterm's own editor while Prism is active.
+
+Targeted changes:
+
+- Correct the Windows launcher itself. Rterm uses a separate reader thread
+  while processing top-level idle events, so the former later callback can
+  compete with that reader. The Windows startup wrapper now registers a
+  one-shot top-level task callback: enter literal `0` (or `0L`) at the
+  ordinary prompt after startup. Other first successful expressions keep R
+  in control. No internal R startup functions or user profiles are changed.
+  The probe checks default packages, restored workspace and .First, the
+  ordinary prompt before activation, and callback removal after :quit.
+  POSIX automatic startup is unchanged. Existing Windows users must copy
+  the replacement installed startup script to their user-owned location.
+- Keep raw VT transport and direct native-record transport independently
+  tested. Add an independent active-screen-row query before the R probes.
+  Verify the native editing mode, cursor visibility and actual input row
+  before typing a new draft, including after cancellation and shell return.
+  Send Enter and Ctrl+C to Rterm's ordinary reader as actual native key
+  records once processed input is disabled; do not use raw ETX for that
+  transition. Retain the shell status and editor recovery assertions.
+- On Windows, reset a tinted cursor through the buffered Unicode frame
+  before exiting the alternate screen. POSIX screen-exit behavior is
+  unchanged. Drain the test host's output reader after child exit before
+  checking the final OSC reset; retain the strict reset assertion and report
+  observed cursor-control sequences if it fails. Add an R regression test
+  for the screen-exit calls and screen ownership.
+- No workflow matrix, dependency or validation gate has been removed. The
+  only production R change is at screen exit, not the editing hot path;
+  all compiled package C files are unchanged.
+
+Local validation: 7 documentation, 12 source archive, 11 release manifest
+and native parser tests pass. The full terminal-harness Python run passed
+26 of 27 tests; the existing subprocess exit poll test exceeded its
+three-second timeout on that run but passed on isolated rerun. Five targeted
+Windows harness checks passed after the final changes. R regression tests,
+C# compilation, the new native screen query and live Windows CI still need
+execution on their respective platforms. The previous run's package checks
+and POSIX results are not validation of this revision. Build the convenience
+source archive with R CMD build before checking it.
+
+---
+
 # Validation of prismrepl 0.7.0.9021
 
 GitHub Actions run 48811402271 (attempt 1, 0.7.0.9020, 11 December 2026):

@@ -107,3 +107,27 @@ test_that("cursor frame metadata preserves content, position and hit-test attrib
   expect_error(.cursor_frame(original, cfg, visible = NA), "visible")
   expect_error(.cursor_color(cfg, role = ""), "role")
 })
+
+
+test_that("Windows screen exit resets a tinted cursor before releasing screen ownership", {
+  events <- list()
+  testthat::local_mocked_bindings(
+    term_write = function(text, synchronize = FALSE, cursor = NULL) {
+      events[[length(events) + 1L]] <<- list(text = text, cursor = cursor)
+      invisible(nchar(text, type = "bytes"))
+    },
+    term_output_screen = function(active) {
+      events[[length(events) + 1L]] <<- active
+      invisible(TRUE)
+    }, .package = "prismrepl")
+  screen <- new.env(parent = emptyenv())
+  screen$active <- TRUE
+  screen$last_frame <- list()
+  screen_leave(screen)
+  expect_identical(events, list(list(text = "\033[0m\033[?25h\033[?1049l",
+    cursor = if (.Platform$OS.type == "windows") "" else NULL), FALSE))
+  expect_false(screen$active)
+  expect_null(screen$last_frame)
+  screen_leave(screen)
+  expect_length(events, 2L)
+})

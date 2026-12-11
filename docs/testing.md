@@ -8,7 +8,7 @@ Run in the extracted repository directory's parent (adjust the folder name as ne
 
 ```sh
 R CMD build prismrepl-main
-R CMD check --as-cran --no-manual prismrepl_0.7.0.9021.tar.gz
+R CMD check --as-cran --no-manual prismrepl_0.7.0.9022.tar.gz
 ```
 
 Remove `--no-manual` once LaTeX is working to check the complete PDF manual.
@@ -135,7 +135,7 @@ benchmark script for both. In Bash, with the working directory at the repository
 ```sh
 mkdir -p "$HOME/prism-benchmark/baseline" "$HOME/prism-benchmark/candidate"
 R CMD INSTALL -l "$HOME/prism-benchmark/baseline" /path/to/prismrepl_0.6.10.tar.gz
-R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9021.tar.gz
+R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9022.tar.gz
 R_LIBS="$HOME/prism-benchmark/baseline" Rscript --vanilla tools/benchmark-enhancements.R baseline.tsv
 R_LIBS="$HOME/prism-benchmark/candidate" Rscript --vanilla tools/benchmark-enhancements.R candidate.tsv
 Rscript --vanilla tools/compare-enhancements.R baseline.tsv candidate.tsv
@@ -211,9 +211,16 @@ text. The worker waits for the native input mode before injecting, detaches
 after each request, and has bounded startup, response and cleanup waits. The
 independent transport test checks raw cooked-console I/O and a separate native
 record round trip without R; the R console probe then checks multiline Unicode
-paste and distinct Ctrl+J/Enter events before exercising the editor. Raw VT
-input remains in use for ordinary cooked-console startup and shell pauses.
-These are test-only mechanisms, not production Prism input changes. On failure,
+paste and distinct Ctrl+J/Enter events before exercising the editor. The raw
+VT transport test remains independent. Ordinary Rterm startup and shell-pause
+keys use a separate native-record operation that waits for Rterm to disable
+processed input. The probe checks the actual cursor row in the screen buffer
+before submitting a new expression, so old or fragmented VT output cannot
+be mistaken for a ready editor. Before the final cursor-reset assertion it
+drains the pseudoconsole output stream. The Windows launcher probe activates
+Prism with `0` after normal startup and verifies that the one-shot callback
+has been removed after returning to R. These input mechanisms are test-only;
+the launcher activation and Windows screen-exit reset are production fixes. On failure,
 CI preserves the console and launcher transcripts as artifacts. The probes wait
 for child termination before deleting temporary DLLs; cleanup failures are
 reported without hiding the original exception.

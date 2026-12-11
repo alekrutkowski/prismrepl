@@ -6,7 +6,7 @@ Prism runs in the current R process, with a small compiled terminal layer and
 no required external interpreter, server or browser. It combines syntax-aware
 editing, workspace browsing, local documentation and readable evaluation output.
 
-Development version **0.7.0.9021**, for R 4.5.0 or newer. This source snapshot
+Development version **0.7.0.9022**, for R 4.5.0 or newer. This source snapshot
 requires full R and terminal validation before release.
 
 ```r

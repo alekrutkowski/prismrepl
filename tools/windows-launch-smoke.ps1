@@ -76,7 +76,15 @@ try {
         if (-not $restore) { $arguments += ' --no-restore' }
         $session = [PrismRepl.Tests.ConptyHost]::new($Rterm, $arguments, $directory, 120, 30)
         $session.StartNativeInput((Get-Process -Id $PID).Path, (Join-Path $PSScriptRoot 'native/windows-input-worker.ps1'))
-        Wait-Text '[1] r> '
+        Wait-Text 'Prism launcher: type 0 and press Enter to start Prism.'
+        Wait-Text '> '
+        if ($session.Snapshot().Contains("$esc[?1049h")) {
+            throw 'Prism launched before the ordinary top-level task.'
+        }
+        $offset = $session.Snapshot().Length
+        $session.SendOrdinaryKey(48, 48, 0)
+        $session.SendOrdinaryKey(13, 13, 0)
+        Wait-Text '[1] r> ' $offset
         Start-Sleep -Milliseconds 150
         $offset = $session.Snapshot().Length
         Send-Prism 'cat(paste("LAUNCH", profile_probe, get0("restored_probe", ifnotfound=0L), first_probe, is.function(install.packages), is.function(lm), sep="_"), "\n")'
@@ -88,12 +96,14 @@ try {
         Send-Prism ':quit'
         Wait-Text "$esc[?1049l" $offset -Raw
         Start-Sleep -Milliseconds 150
-        $session.Send('cat(paste0("BASE_RETURN_", profile_probe, "\n")); q("no")' + "`r")
+        $session.SendOrdinaryLiteral('stopifnot(!"prismrepl-launch" %in% getTaskCallbackNames()); cat(paste0("BASE_RETURN_", profile_probe, "\n")); q("no")')
+        $session.SendOrdinaryKey(13, 13, 0)
         Wait-Text 'BASE_RETURN_21' $offset
         if (-not $session.WaitForExit(10000) -or $session.ExitCode -ne 0) {
             throw 'The ordinary R session did not exit successfully.'
         }
-        Write-Output "PASS: deferred Windows startup, restored=$restore, ordinary R return."
+        $session.FinishOutput()
+        Write-Output "PASS: top-level Windows startup, restored=$restore, ordinary R return."
         [IO.File]::AppendAllText([IO.Path]::GetFullPath($LogPath), $session.Snapshot(), [Text.UTF8Encoding]::new($false))
         $session.Dispose()
         $session = $null

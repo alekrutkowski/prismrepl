@@ -369,6 +369,41 @@ class PromptReadinessTests(unittest.TestCase):
                         dispose.index('CloseHandle(process)'))
         self.assertIn('} finally {', dispose)
 
+    def test_windows_launcher_uses_completed_top_level_task(self):
+        script = (TOOLS.parent / "inst/launch/prismr.R").read_text(encoding="utf-8")
+        windows = script.split('if (.Platform$OS.type == "windows") {', 1)[1].split('} else if (!requireNamespace', 1)[0]
+        self.assertIn('base::addTaskCallback(function(expr, value, ok, visible)', windows)
+        self.assertIn('identical(expr, 0) || identical(expr, 0L)', windows)
+        self.assertIn('FALSE', windows)
+        self.assertNotIn('later::later', windows)
+        probe = (TOOLS / "windows-launch-smoke.ps1").read_text(encoding="utf-8")
+        self.assertLess(probe.index('SendOrdinaryKey(48, 48, 0)'), probe.index("Wait-Text '[1] r> '"))
+        self.assertIn('getTaskCallbackNames()', probe)
+
+    def test_windows_probe_waits_for_real_draft_and_ordinary_reader(self):
+        probe = (TOOLS / "windows-console-smoke.ps1").read_text(encoding="utf-8")
+        self.assertIn('$session.CurrentRow()', probe)
+        self.assertIn('Wait-PrismDraft $Staged', probe)
+        self.assertIn('Send-PrismExpression $paths -Staged', probe)
+        self.assertIn('SendOrdinaryKey(67, 3, 8)', probe)
+        self.assertIn("Wait-PrismDraft 'this_must_not_run('\n    $session.SendKey(67, 3, 8)\n    Wait-PrismDraft", probe)
+        native = (TOOLS / "native/ConsoleInput.cs").read_text(encoding="utf-8")
+        self.assertIn('ordinary ? (mode & 1U) == 0', native)
+        self.assertIn('GetConsoleCursorInfo(output, out cursor)', native)
+        self.assertIn('ReadConsoleOutputCharacterW(output, row', native)
+        self.assertIn('if ((mode & 7U) != 0 || (mode & 8U) == 0) return "";', native)
+
+    def test_cursor_reset_precedes_screen_exit_and_capture_drain(self):
+        screen = (TOOLS.parent / "R/screen.R").read_text(encoding="utf-8")
+        leave = screen.split('screen_leave <- function(screen)', 1)[1].split('invisible(NULL)', 1)[0]
+        self.assertIn('cursor = if (.Platform$OS.type == "windows") "" else NULL', leave)
+        self.assertLess(leave.index('term_write('), leave.index('term_output_screen(FALSE)'))
+        probe = (TOOLS / "windows-console-smoke.ps1").read_text(encoding="utf-8")
+        self.assertLess(probe.index('$session.FinishOutput()'), probe.index('$cursorControls = [regex]::Matches'))
+        host = (TOOLS / "native/ConptyHost.cs").read_text(encoding="utf-8")
+        finish = host.split('public void FinishOutput()', 1)[1].split('public void Dispose()', 1)[0]
+        self.assertLess(finish.index('ClosePseudoConsole(console)'), finish.index('reader.Join(10000)'))
+
     def test_intel_resolver_rejects_mismatched_release_or_non_https_binary(self):
         with tempfile.TemporaryDirectory() as directory:
             fixture = Path(directory) / 'resolved.json'
