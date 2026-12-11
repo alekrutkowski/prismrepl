@@ -106,6 +106,7 @@ try {
         (Join-Path $temporary 'prismprobe.dll'), 'Process')
     $session = [PrismRepl.Tests.ConptyHost]::new($Rterm,
         '--vanilla --quiet', $packageRoot, 110, 34)
+    $session.StartNativeInput((Get-Process -Id $PID).Path, (Join-Path $nativeRoot 'windows-input-worker.ps1'))
     Wait-PrismText '>'
     $bootstrap = (Join-Path $nativeRoot 'windows-console-session.R').Replace('\', '/')
     $quoted = ConvertTo-Json -InputObject $bootstrap -Compress
@@ -156,15 +157,15 @@ try {
     Wait-PrismText 'Slice: *d3 1/2' $arrayOffset
     Wait-PrismText 'plane_A1' $arrayOffset
     $arrayOffset = $session.Snapshot().Length
-    $session.Send('.')
+    $session.SendLiteral('.')
     Wait-PrismText 'Slice: *d3 2/2' $arrayOffset
     Wait-PrismText 'plane_A2' $arrayOffset
     $arrayOffset = $session.Snapshot().Length
-    $session.Send('d.')
+    $session.SendLiteral('d.')
     Wait-PrismText 'Slice: *d4 2/2' $arrayOffset
     Wait-PrismText 'plane_B2' $arrayOffset
     $arrayOffset = $session.Snapshot().Length
-    $session.Send('q')
+    $session.SendLiteral('q')
     Wait-PrismText '[9] r> ' $arrayOffset
     Write-Host 'PASS: numbered recall and multidimensional array slices.'
 

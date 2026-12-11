@@ -127,8 +127,13 @@ processing disabled and code page 437. The assertions verify that:
 - The output stream contains truecolor SGR and alternate-screen sequences.
 - Leaving the REPL restores the original output settings.
 
-`ConptyHost.cs`, `windows-console-probe.c`, and `windows-console-session.R` are
-test infrastructure. They are excluded from the built CRAN source tarball with
+`ConptyHost.cs`, `ConsoleInput.cs`, `windows-input-worker.ps1`,
+`windows-input-roundtrip.ps1`, `windows-console-probe.c`, and
+`windows-console-session.R` are test infrastructure. The native-input worker
+uses `AttachConsole`, `CONIN$` and `WriteConsoleInputW` to queue actual key
+records without serializing them through ConPTY's VT parser. Its independent
+round-trip check uses `ReadConsoleInputW` and verifies the exact UTF-16 units
+and modifiers. The raw pipe transport check remains separate. They are excluded from the built CRAN source tarball with
 the rest of `tools/`. A Windows CI result is required before describing this
 integration test as passed; running the POSIX tests does not test Windows.
 
@@ -137,6 +142,9 @@ Microsoft API references:
 - <https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session>
 - <https://github.com/microsoft/Terminal/blob/main/src/cascadia/TerminalConnection/ConptyConnection.cpp>
 - <https://learn.microsoft.com/en-us/windows/console/setconsolemode>
+- <https://learn.microsoft.com/en-us/windows/console/attachconsole>
+- <https://learn.microsoft.com/en-us/windows/console/writeconsoleinput>
+- <https://learn.microsoft.com/en-us/windows/console/readconsoleinput>
 - <https://learn.microsoft.com/en-us/windows/console/console-code-pages>
 - <https://learn.microsoft.com/en-us/windows/console/console-screen-buffer-info-str>
 - <https://learn.microsoft.com/en-us/windows/console/writeconsole>

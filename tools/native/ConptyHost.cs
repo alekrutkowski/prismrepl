@@ -3,7 +3,9 @@
 using System;
 using System.ComponentModel;
 using System.IO;
+using System.Diagnostics;
 using System.Globalization;
+using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -78,6 +80,9 @@ namespace PrismRepl.Tests {
         private readonly object outputLock = new object();
         private readonly MemoryStream output = new MemoryStream();
         private Thread reader;
+        private int childPid;
+        private Process inputWorker;
+        private bool inputWorkerFailed;
         private bool disposed;
         private string readerError;
 
@@ -119,6 +124,7 @@ namespace PrismRepl.Tests {
                     IntPtr.Zero, IntPtr.Zero, false, 0x00080000 | 0x00000400,
                     IntPtr.Zero, directory, ref startup, out child));
                 process = child.hProcess;
+                childPid = child.dwProcessId;
                 CloseHandle(child.hThread);
             } catch {
                 if (inputRead != IntPtr.Zero) { CloseHandle(inputRead); inputRead = IntPtr.Zero; }
@@ -171,45 +177,63 @@ namespace PrismRepl.Tests {
             }
         }
 
-        // ConPTY consumes raw VT paste delimiters when its client uses
-        // ReadConsoleInputW with ENABLE_VIRTUAL_TERMINAL_INPUT disabled.
-        // Encode native key records as Windows Terminal does (win32-input-mode).
-        // Keep Send() for ordinary cooked-console transport tests.
-        private static void AppendKey(StringBuilder wire, int vk, int character,
-                                      int modifiers, int repeat) {
-            wire.AppendFormat(CultureInfo.InvariantCulture,
-                "\u001b[{0};0;{1};1;{2};{3}_", vk, character, modifiers, repeat);
+        // A separate process attaches to the child's console and queues
+        // native records directly. The CI host never attaches or changes its
+        // own console. The raw Send() path remains for cooked-console tests.
+        public void StartNativeInput(string powershell, string workerScript) {
+            if (inputWorker != null) throw new InvalidOperationException("Native input already started.");
+            ProcessStartInfo info = new ProcessStartInfo(powershell,
+                "-NoLogo -NoProfile -NonInteractive -File \"" + workerScript + "\" -TargetProcessId " +
+                childPid.ToString(CultureInfo.InvariantCulture));
+            info.UseShellExecute = false;
+            info.CreateNoWindow = true;
+            info.RedirectStandardInput = true;
+            info.RedirectStandardOutput = true;
+            inputWorker = Process.Start(info);
+            if (inputWorker == null) throw new IOException("Native input worker did not start.");
+            try { AwaitWorker("READY", 45000); }
+            catch { inputWorkerFailed = true; throw; }
         }
 
-        public static string EncodeKey(int vk, int character, int modifiers) {
-            if (vk < 0 || vk > 65535 || character < 0 || character > 65535 ||
-                modifiers < 0 || modifiers > 65535) throw new ArgumentOutOfRangeException();
-            StringBuilder wire = new StringBuilder();
-            AppendKey(wire, vk, character, modifiers, 1);
-            return wire.ToString();
+        private void AwaitWorker(string expected, int milliseconds = 20000) {
+            Task<string> response = inputWorker.StandardOutput.ReadLineAsync();
+            if (!response.Wait(milliseconds)) throw new IOException("Native input worker response timed out.");
+            if (response.Result != expected)
+                throw new IOException("Native input worker: " + (response.Result ?? "unexpected EOF"));
+        }
+
+        private void SendNative(string request) {
+            if (inputWorker == null) throw new InvalidOperationException("Native input worker not started.");
+            try {
+                Task write = inputWorker.StandardInput.WriteLineAsync(request);
+                if (!write.Wait(20000)) throw new IOException("Native input worker request timed out.");
+                Task flush = inputWorker.StandardInput.FlushAsync();
+                if (!flush.Wait(20000)) throw new IOException("Native input worker flush timed out.");
+                AwaitWorker("OK");
+            } catch { inputWorkerFailed = true; throw; }
         }
 
         public void SendKey(int vk, int character, int modifiers) {
-            Send(EncodeKey(vk, character, modifiers));
-        }
-
-        public static string EncodeLiteral(string text) {
-            StringBuilder wire = new StringBuilder();
-            for (int i = 0; i < text.Length; ) {
-                // Preserve UTF-16 code units (including surrogate pairs) and
-                // LF/CR independently. Repeated ordinary characters can be
-                // represented by a single console repeat record.
-                int count = 1;
-                while (count < 65535 && i + count < text.Length &&
-                       text[i + count] == text[i] && !Char.IsSurrogate(text[i])) count++;
-                AppendKey(wire, 0, text[i], 0, count);
-                i += count;
-            }
-            return wire.ToString();
+            SendNative(String.Format(CultureInfo.InvariantCulture, "K {0} {1} {2}", vk, character, modifiers));
         }
 
         public void SendLiteral(string text) {
-            Send(EncodeLiteral(text));
+            SendNative("P " + Convert.ToBase64String(Encoding.Unicode.GetBytes(text)));
+        }
+
+        private void StopNativeInput() {
+            if (inputWorker == null) return;
+            try {
+                // Close stdin to signal EOF. If a Win32 call is blocked, kill
+                // the isolated worker rather than leave it attached forever.
+                if (!inputWorkerFailed) {
+                    try { inputWorker.StandardInput.Close(); } catch (IOException) { }
+                }
+                if (!inputWorker.WaitForExit(inputWorkerFailed ? 0 : 2000)) {
+                    try { inputWorker.Kill(); } catch (InvalidOperationException) { }
+                    if (!inputWorker.WaitForExit(5000)) throw new IOException("Native input worker did not exit.");
+                }
+            } finally { inputWorker.Dispose(); inputWorker = null; }
         }
 
         public void Resize(short width, short height) {
@@ -238,18 +262,22 @@ namespace PrismRepl.Tests {
             // TerminateProcess is asynchronous. Reap the child before its
             // loaded DLLs and private working directory are removed.
             try {
-                if (process != IntPtr.Zero && !HasExited) {
-                    if (!TerminateProcess(process, 1) && !HasExited) Check(false);
-                    if (WaitForSingleObject(process, 10000) != 0)
-                        throw new IOException("Timed out waiting for the ConPTY child to terminate.");
-                }
+                StopNativeInput();
             } finally {
-                if (inputWrite != IntPtr.Zero) { CloseHandle(inputWrite); inputWrite = IntPtr.Zero; }
-                // Keep the reader alive while ClosePseudoConsole flushes pending output.
-                if (console != IntPtr.Zero) { ClosePseudoConsole(console); console = IntPtr.Zero; }
-                if (reader != null) reader.Join(5000);
-                if (outputRead != IntPtr.Zero) { CloseHandle(outputRead); outputRead = IntPtr.Zero; }
-                if (process != IntPtr.Zero) { CloseHandle(process); process = IntPtr.Zero; }
+                try {
+                    if (process != IntPtr.Zero && !HasExited) {
+                        if (!TerminateProcess(process, 1) && !HasExited) Check(false);
+                        if (WaitForSingleObject(process, 10000) != 0)
+                            throw new IOException("Timed out waiting for the ConPTY child to terminate.");
+                    }
+                } finally {
+                    if (inputWrite != IntPtr.Zero) { CloseHandle(inputWrite); inputWrite = IntPtr.Zero; }
+                    // Keep the reader alive while ClosePseudoConsole flushes pending output.
+                    if (console != IntPtr.Zero) { ClosePseudoConsole(console); console = IntPtr.Zero; }
+                    if (reader != null) reader.Join(5000);
+                    if (outputRead != IntPtr.Zero) { CloseHandle(outputRead); outputRead = IntPtr.Zero; }
+                    if (process != IntPtr.Zero) { CloseHandle(process); process = IntPtr.Zero; }
+                }
             }
         }
     }

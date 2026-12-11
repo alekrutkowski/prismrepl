@@ -7,7 +7,7 @@ source archive:
 
 ```r
 install.packages(c("cli", "processx", "rlang", "stringi", "utf8"))
-install.packages("prismrepl_0.7.0.9020.tar.gz", repos = NULL, type = "source")
+install.packages("prismrepl_0.7.0.9021.tar.gz", repos = NULL, type = "source")
 prismrepl::repl()
 ```
 

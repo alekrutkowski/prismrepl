@@ -154,9 +154,9 @@
   stopifnot("closing output must restore both modes and code page" =
               identical(snapshot(), seeded) && !ns$term_output_state()$active)
   stopifnot("original console settings must be restored" = .Call(set_modes, original))
-  # This is an actual host -> ConPTY -> ReadConsoleInputW round trip,
-  # not a mocked editor event. Raw VT paste markers are not portable in
-  # Windows console-record mode, so the host sends native key records.
+  # Real WriteConsoleInputW -> ReadConsoleInputW round trip in the attached
+  # pseudoconsole, not a mocked editor event. The separate host worker uses
+  # the console input buffer rather than ConPTY's VT input parser.
   (function() {
     paste_input <- ns$term_open(mouse = TRUE)
     stopifnot(!is.null(paste_input))
@@ -171,6 +171,11 @@
       }
     }
     event <- await()
+    if (!identical(event$type, "paste") ||
+        !identical(event$text, "first\nsecond \u6f22\U0001f9ea")) {
+      stop("Unexpected native paste event: ", paste(capture.output(dput(event)), collapse = " "),
+           call. = FALSE)
+    }
     stopifnot("ConPTY must preserve paste boundaries and UTF-16 text" =
       identical(event$type, "paste") &&
       identical(event$text, "first\nsecond \u6f22\U0001f9ea") && !event$truncated)

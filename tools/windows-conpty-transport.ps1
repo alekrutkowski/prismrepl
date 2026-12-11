@@ -1,21 +1,16 @@
 # Independent two-way transport test, before exercising R or prismrepl.
 # Run with redirected host streams (as in Actions) to detect stdio leakage.
 [CmdletBinding()]
-param([int] $TimeoutSeconds = 15)
+param([int] $TimeoutSeconds = 45)
 $ErrorActionPreference = 'Stop'
 if (-not ('PrismRepl.Tests.ConptyHost' -as [type])) {
     Add-Type -Path (Join-Path $PSScriptRoot 'native/ConptyHost.cs')
 }
-# Check the actual encoder independently of R and the console transport.
+# The raw VT pipe test below is deliberately separate from native-record
+# injection. A second real console checks each delivered record, not merely
+# the encoding of a private protocol.
 $esc = [char]27
-$encoded = [PrismRepl.Tests.ConptyHost]::EncodeLiteral("aa`n" + [char]::ConvertFromUtf32(0x1f9ea))
-$expected = "$esc[0;0;97;1;0;2_$esc[0;0;10;1;0;1_$esc[0;0;55358;1;0;1_$esc[0;0;56810;1;0;1_"
-if ($encoded -cne $expected) { throw 'Win32 input encoding lost repeated characters, LF or UTF-16 units.' }
-if ([PrismRepl.Tests.ConptyHost]::EncodeKey(74, 10, 8) -cne "$esc[74;0;10;1;8;1_" -or
-    [PrismRepl.Tests.ConptyHost]::EncodeKey(13, 13, 0) -cne "$esc[13;0;13;1;0;1_") {
-    throw 'Win32 input encoding lost Ctrl+J or Enter semantics.'
-}
-Write-Output 'PASS: native input record encoding.'
+$powershell = (Get-Process -Id $PID).Path
 $session = $null
 function Wait-Transport([string] $marker) {
     $timer = [Diagnostics.Stopwatch]::StartNew()
@@ -27,7 +22,7 @@ function Wait-Transport([string] $marker) {
         Start-Sleep -Milliseconds 50
     }
     $state = if ($session.HasExited) { "exited with code $($session.ExitCode)" } else { 'still running' }
-    throw "ConPTY transport missing '$marker' (cmd $state, captured $($session.Snapshot().Length) characters): $($session.Snapshot())"
+    throw "ConPTY transport missing '$marker' (child $state, captured $($session.Snapshot().Length) characters): $($session.Snapshot())"
 }
 try {
     $cmd = Join-Path $env:SystemRoot 'System32/cmd.exe'
@@ -43,6 +38,21 @@ try {
         throw 'ConPTY transport child did not exit successfully.'
     }
     Write-Output 'PASS: ConPTY captures startup output, receives input, captures generated output and exits normally.'
+    $session.Dispose()
+    $session = $null
+    $roundtrip = Join-Path $PSScriptRoot 'native/windows-input-roundtrip.ps1'
+    $session = [PrismRepl.Tests.ConptyHost]::new($powershell,
+        ('-NoLogo -NoProfile -NonInteractive -File "' + $roundtrip + '"'), $PSScriptRoot, 100, 24)
+    $session.StartNativeInput($powershell, (Join-Path $PSScriptRoot 'native/windows-input-worker.ps1'))
+    Wait-Transport 'NATIVE_RECORDS_READY'
+    $session.SendLiteral("$esc[200~aa`n" + [char]0x6f22 + [char]::ConvertFromUtf32(0x1f9ea) + "$esc[201~")
+    $session.SendKey(74, 10, 8)
+    $session.SendKey(13, 13, 0)
+    Wait-Transport 'NATIVE_RECORDS_OK'
+    if (-not $session.WaitForExit(10000) -or $session.ExitCode -ne 0) {
+        throw 'Native record round-trip child did not exit successfully.'
+    }
+    Write-Output 'PASS: real native records, repeated characters, LF, UTF-16, Ctrl+J and Enter.'
 } finally {
     if ($session) { $session.Dispose() }
 }

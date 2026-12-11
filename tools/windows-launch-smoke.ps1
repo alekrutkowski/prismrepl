@@ -75,6 +75,7 @@ try {
         $arguments = '--quiet --no-save --no-environ --no-site-file'
         if (-not $restore) { $arguments += ' --no-restore' }
         $session = [PrismRepl.Tests.ConptyHost]::new($Rterm, $arguments, $directory, 120, 30)
+        $session.StartNativeInput((Get-Process -Id $PID).Path, (Join-Path $PSScriptRoot 'native/windows-input-worker.ps1'))
         Wait-Text '[1] r> '
         Start-Sleep -Milliseconds 150
         $offset = $session.Snapshot().Length

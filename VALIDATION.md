@@ -1,3 +1,42 @@
+# Validation of prismrepl 0.7.0.9021
+
+GitHub Actions run 48811402271 (attempt 1, 0.7.0.9020, 11 December 2026):
+all 12 package checks report `Status: OK`. All 60 Ubuntu and all 30 macOS
+terminal probes pass, including the Intel macOS configuration. All four raw
+Windows ConPTY transport checks pass. The three x86-64 console probes fail
+at the new native paste round trip; the ARM64 probe reaches error recovery
+but receives an incomplete expression. All four launcher probes fail. The
+logs show literal fragments of the private Win32 input escape sequences in
+R input, so the prior test transport is not reliable.
+
+Targeted changes:
+
+- Replace the private escape encoding with an isolated PowerShell worker
+  that attaches to the target console, opens `CONIN$` and sends actual
+  `KEY_EVENT_RECORD` structures using `WriteConsoleInputW`. Control messages
+  use separate redirected pipes; the worker does not change the CI host's
+  console mode or consume the target's input. It waits for native input mode
+  and detaches after each request. Request, response and cleanup waits are
+  bounded. Cooked-console raw VT transport is still independently exercised.
+- Add a separate live native-record round trip, independent of R, using
+  `ReadConsoleInputW` and strict checks of all character, key and modifier
+  fields, including multiline paste markers and UTF-16 surrogate pairs.
+  Retain the R paste, evaluation, modifier, launcher and restoration checks.
+  Include the actual unexpected native paste event in error diagnostics.
+- Keep the now-passing Linux and macOS workflows unchanged. No platform or
+  validation gate is removed. All production R and C sources are unchanged.
+
+Local validation: 7 documentation, 12 archive, 11 release-manifest and 4
+Windows harness Python tests passed, as did the native key/mouse parser
+suite. The full terminal-harness Python suite did not complete within the
+local execution limits; no full-suite pass is claimed. The Windows worker,
+its C# P/Invoke code and the live round trips need hosted Windows execution.
+The preceding run's POSIX and package-check results are not results for this
+revision. Build the convenience source archive with R CMD build before
+checking it.
+
+---
+
 # Validation of prismrepl 0.7.0.9020
 
 GitHub Actions run 48796741169 (attempt 1, 0.7.0.9019, 11 December 2026):

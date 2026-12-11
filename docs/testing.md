@@ -8,7 +8,7 @@ Run in the extracted repository directory's parent (adjust the folder name as ne
 
 ```sh
 R CMD build prismrepl-main
-R CMD check --as-cran --no-manual prismrepl_0.7.0.9020.tar.gz
+R CMD check --as-cran --no-manual prismrepl_0.7.0.9021.tar.gz
 ```
 
 Remove `--no-manual` once LaTeX is working to check the complete PDF manual.
@@ -135,7 +135,7 @@ benchmark script for both. In Bash, with the working directory at the repository
 ```sh
 mkdir -p "$HOME/prism-benchmark/baseline" "$HOME/prism-benchmark/candidate"
 R CMD INSTALL -l "$HOME/prism-benchmark/baseline" /path/to/prismrepl_0.6.10.tar.gz
-R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9020.tar.gz
+R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9021.tar.gz
 R_LIBS="$HOME/prism-benchmark/baseline" Rscript --vanilla tools/benchmark-enhancements.R baseline.tsv
 R_LIBS="$HOME/prism-benchmark/candidate" Rscript --vanilla tools/benchmark-enhancements.R candidate.tsv
 Rscript --vanilla tools/compare-enhancements.R baseline.tsv candidate.tsv
@@ -203,12 +203,17 @@ shell probe checks the complete restored terminal state before permitting R to
 exit and polls the child until it has been reaped. This avoids dependence on
 the Python timed-wait backend.
 
-The Windows test host uses the Win32 input-record protocol for native editor
-input, including bracketed paste delimiters, Unicode and key modifiers. A
-raw VT paste sent to ConPTY can lose its delimiters before reaching the native
-input reader. The console probe checks a multiline Unicode paste and distinct
-Ctrl+J/Enter events before exercising the editor. Raw input is still used for
-ordinary cooked-console startup and the independent transport check. On failure,
+The Windows test host uses an isolated PowerShell worker that attaches to the
+child console, opens `CONIN$` and queues native `KEY_EVENT_RECORD` values with
+`WriteConsoleInputW`. This bypasses ConPTY's VT input parser, which can strip
+paste markers or interleave fragments of private input escape sequences with
+text. The worker waits for the native input mode before injecting, detaches
+after each request, and has bounded startup, response and cleanup waits. The
+independent transport test checks raw cooked-console I/O and a separate native
+record round trip without R; the R console probe then checks multiline Unicode
+paste and distinct Ctrl+J/Enter events before exercising the editor. Raw VT
+input remains in use for ordinary cooked-console startup and shell pauses.
+These are test-only mechanisms, not production Prism input changes. On failure,
 CI preserves the console and launcher transcripts as artifacts. The probes wait
 for child termination before deleting temporary DLLs; cleanup failures are
 reported without hiding the original exception.

@@ -318,6 +318,48 @@ class PromptReadinessTests(unittest.TestCase):
         self.assertIn('identical(event$type, "paste")', fixture)
         self.assertIn('NATIVE_PASTE_OK', fixture)
 
+    def test_windows_native_input_bypasses_vt_parser(self):
+        host = (TOOLS / "native/ConptyHost.cs").read_text(encoding="utf-8")
+        self.assertNotIn("EncodeLiteral", host)
+        self.assertNotIn("EncodeKey", host)
+        self.assertIn('SendNative("P " + Convert.ToBase64String(Encoding.Unicode.GetBytes(text)))', host)
+        self.assertIn('info.RedirectStandardInput = true', host)
+        self.assertIn('info.RedirectStandardOutput = true', host)
+        self.assertIn('info.CreateNoWindow = true', host)
+        self.assertIn('response.Wait(milliseconds)', host)
+        self.assertIn('write.Wait(20000)', host)
+        self.assertIn('flush.Wait(20000)', host)
+        worker = (TOOLS / "native/windows-input-worker.ps1").read_text(encoding="utf-8")
+        self.assertIn('[Console]::OpenStandardInput()', worker)
+        self.assertIn('[Console]::OpenStandardOutput()', worker)
+        self.assertIn('WriteLiteral($TargetProcessId, $text)', worker)
+        native = (TOOLS / "native/ConsoleInput.cs").read_text(encoding="utf-8")
+        self.assertIn('Check(AttachConsole(pid)', native)
+        self.assertIn('CreateFileW("CONIN$"', native)
+        self.assertIn('Check(WriteConsoleInputW(input, batch', native)
+        self.assertIn('records[i] = KeyRecord(0, text[i], 0)', native)
+        self.assertIn('offset += (int)written', native)
+        self.assertIn('FreeConsole();', native.split('} finally {', 1)[1])
+        self.assertIn('(mode & 7U) == 0 && (mode & 8U) != 0', native)
+        self.assertIn('timer.ElapsedMilliseconds >= 10000', native)
+
+    def test_windows_native_roundtrip_is_real_and_independent(self):
+        probe = (TOOLS / "windows-conpty-transport.ps1").read_text(encoding="utf-8")
+        self.assertIn("Wait-Transport 'PRISM_TRANSPORT_42'", probe)
+        self.assertIn("Wait-Transport 'NATIVE_RECORDS_READY'", probe)
+        self.assertIn("Wait-Transport 'NATIVE_RECORDS_OK'", probe)
+        self.assertIn('windows-input-roundtrip.ps1', probe)
+        native = (TOOLS / "native/ConsoleInput.cs").read_text(encoding="utf-8")
+        self.assertIn('Check(ReadConsoleInputW(input, one, 1, out read)', native)
+        self.assertIn('actual.Character != expected[i].Character', native)
+        self.assertIn('actual.Key != expected[i].Key', native)
+        self.assertIn('actual.Modifiers != expected[i].Modifiers', native)
+        self.assertIn('if (i != expected.Length) throw', native)
+        for name in ("windows-console-smoke.ps1", "windows-launch-smoke.ps1"):
+            text = (TOOLS / name).read_text(encoding="utf-8")
+            self.assertIn('$session.StartNativeInput(', text)
+            self.assertIn('windows-input-worker.ps1', text)
+
     def test_conpty_cleanup_waits_before_releasing_loaded_dll(self):
         text = (TOOLS / "native/ConptyHost.cs").read_text(encoding="utf-8")
         dispose = text.split('public void Dispose()', 1)[1]
