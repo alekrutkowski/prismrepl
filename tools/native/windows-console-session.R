@@ -154,6 +154,32 @@
   stopifnot("closing output must restore both modes and code page" =
               identical(snapshot(), seeded) && !ns$term_output_state()$active)
   stopifnot("original console settings must be restored" = .Call(set_modes, original))
+  # This is an actual host -> ConPTY -> ReadConsoleInputW round trip,
+  # not a mocked editor event. Raw VT paste markers are not portable in
+  # Windows console-record mode, so the host sends native key records.
+  (function() {
+    paste_input <- ns$term_open(mouse = TRUE)
+    stopifnot(!is.null(paste_input))
+    on.exit(ns$term_close(paste_input), add = TRUE)
+    ns$term_write("NATIVE_PASTE_READY\r\n")
+    await <- function() {
+      deadline <- proc.time()[["elapsed"]] + 30
+      repeat {
+        event <- ns$term_read(paste_input, 50L)
+        if (!event$type %in% c("timeout", "resize")) return(event)
+        stopifnot("ConPTY key record did not arrive" = proc.time()[["elapsed"]] < deadline)
+      }
+    }
+    event <- await()
+    stopifnot("ConPTY must preserve paste boundaries and UTF-16 text" =
+      identical(event$type, "paste") &&
+      identical(event$text, "first\nsecond \u6f22\U0001f9ea") && !event$truncated)
+    event <- await()
+    stopifnot("ConPTY Ctrl+J record must be distinct from Enter" =
+      identical(event$key, "j") && identical(event$modifiers, "ctrl"))
+    stopifnot("ConPTY Enter record must submit" = identical(await()$key, "enter"))
+    ns$term_write("NATIVE_PASTE_OK\r\n")
+  })()
   cat("NATIVE_OUTPUT_GUARD_OK\n")
   before_repl <- snapshot()
   prismrepl::repl(config = prismrepl::repl_config(

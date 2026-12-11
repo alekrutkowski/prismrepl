@@ -12,3 +12,6 @@
 /check/
 /check-readers/
 .DS_Store
+
+/windows-console-smoke.log
+/windows-launch-smoke.log

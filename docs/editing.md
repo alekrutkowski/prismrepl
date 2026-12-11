@@ -75,7 +75,10 @@ For WSL or a remote terminal without a clipboard provider, use native
 bracketed paste when supported, or source a saved file. Unbracketed host paste
 may send embedded newlines as Enter keystrokes; use explicit clipboard staging
 when pasting several lines in an environment that does not distinguish paste
-from typing. The basic host line reader itself is not replaced.
+from typing. On Windows, some terminal or ConPTY input paths can strip
+bracketed-paste delimiters before the native Windows input reader receives
+them. Use Alt+V or `:im c` for reliable multiline clipboard imports in that
+case. The basic host line reader itself is not replaced.
 
 
 ### Function help at the cursor

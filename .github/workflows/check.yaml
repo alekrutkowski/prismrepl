@@ -45,19 +45,29 @@ jobs:
         if: matrix.os == 'ubuntu-24.04' && matrix.r == 'release'
         run: python3 tools/check-docs.py
       - name: Prepare macOS R build utilities with visible diagnostics
-        if: runner.os == 'macOS'
+        if: runner.os == 'macOS' && runner.arch == 'ARM64'
         timeout-minutes: 20
         run: bash tools/prepare-macos-utils.sh
+      - name: Install native Intel R without Homebrew upgrades
+        id: intel-r
+        if: matrix.os == 'macos-15-intel'
+        timeout-minutes: 20
+        env:
+          PRISM_R_VERSION: ${{ matrix.r }}
+        run: bash tools/prepare-macos-intel-r.sh "$PRISM_R_VERSION"
       - uses: r-lib/actions/setup-r@v2
         env:
           HOMEBREW_NO_AUTO_UPDATE: '1'
           HOMEBREW_NO_INSTALL_CLEANUP: '1'
         with:
-          r-version: ${{ matrix.r }}
+          r-version: ${{ steps.intel-r.outputs.version || matrix.r }}
+          install-r: ${{ matrix.os != 'macos-15-intel' }}
           use-public-rspm: true
           Ncpus: '2'
       - name: Verify native R architecture
         id: architecture
+        env:
+          PRISM_EXPECTED_R_VERSION: ${{ steps.intel-r.outputs.version }}
         run: Rscript tools/verify-platform.R
       - uses: r-lib/actions/setup-r-dependencies@v2
         id: dependencies
@@ -127,9 +137,19 @@ jobs:
             } catch {
               $failedProbes += $probe
               Write-Host "FAIL: ${probe}: $_"
+              Write-Host $_.ScriptStackTrace
             }
           }
           if ($failedProbes.Count -gt 0) { throw "Windows terminal probes failed: $($failedProbes -join ', ')" }
+      - name: Preserve Windows terminal diagnostics
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-terminal-${{ matrix.os }}-${{ matrix.arch }}-${{ matrix.r }}
+          path: |
+            windows-console-smoke.log
+            windows-launch-smoke.log
+          if-no-files-found: ignore
       - name: Native parser sanitizers
         if: matrix.os == 'ubuntu-24.04' && matrix.r == 'release'
         env:

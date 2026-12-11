@@ -17,3 +17,5 @@
 ^.*\.Rcheck$
 ^docs$
 ^inst/doc/guide\.md$
+
+^windows-(console|launch)-smoke\.log$

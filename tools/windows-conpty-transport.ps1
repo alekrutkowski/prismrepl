@@ -6,6 +6,16 @@ $ErrorActionPreference = 'Stop'
 if (-not ('PrismRepl.Tests.ConptyHost' -as [type])) {
     Add-Type -Path (Join-Path $PSScriptRoot 'native/ConptyHost.cs')
 }
+# Check the actual encoder independently of R and the console transport.
+$esc = [char]27
+$encoded = [PrismRepl.Tests.ConptyHost]::EncodeLiteral("aa`n" + [char]::ConvertFromUtf32(0x1f9ea))
+$expected = "$esc[0;0;97;1;0;2_$esc[0;0;10;1;0;1_$esc[0;0;55358;1;0;1_$esc[0;0;56810;1;0;1_"
+if ($encoded -cne $expected) { throw 'Win32 input encoding lost repeated characters, LF or UTF-16 units.' }
+if ([PrismRepl.Tests.ConptyHost]::EncodeKey(74, 10, 8) -cne "$esc[74;0;10;1;8;1_" -or
+    [PrismRepl.Tests.ConptyHost]::EncodeKey(13, 13, 0) -cne "$esc[13;0;13;1;0;1_") {
+    throw 'Win32 input encoding lost Ctrl+J or Enter semantics.'
+}
+Write-Output 'PASS: native input record encoding.'
 $session = $null
 function Wait-Transport([string] $marker) {
     $timer = [Diagnostics.Stopwatch]::StartNew()

@@ -8,6 +8,8 @@ param(
     [string] $LogPath = "windows-console-smoke.log"
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'windows-probe-cleanup.ps1')
+$primaryFailure = $null
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
     throw 'This integration test requires Windows and the ConPTY API.'
 }
@@ -45,9 +47,9 @@ function Wait-PrismText([string] $marker, [int] $After = 0) {
 }
 
 function Send-PrismExpression([string] $code) {
-    $session.Send("$esc[200~" + $code + "$esc[201~")
+    $session.SendLiteral("$esc[200~" + $code + "$esc[201~")
     Start-Sleep -Milliseconds 100
-    $session.Send("`r")
+    $session.SendKey(13, 13, 0)
 }
 
 function Convert-PrismCursorColor([string] $value) {
@@ -108,6 +110,12 @@ try {
     $bootstrap = (Join-Path $nativeRoot 'windows-console-session.R').Replace('\', '/')
     $quoted = ConvertTo-Json -InputObject $bootstrap -Compress
     $session.Send('source(' + $quoted + ");`r")
+    Wait-PrismText 'NATIVE_PASTE_READY'
+    $session.SendLiteral("$esc[200~first`nsecond " + [char]0x6f22 + [char]::ConvertFromUtf32(0x1f9ea) + "$esc[201~")
+    $session.SendKey(74, 10, 8)
+    $session.SendKey(13, 13, 0)
+    Wait-PrismText 'NATIVE_PASTE_OK'
+    Write-Host 'PASS: native ConPTY paste, Unicode and Ctrl+J/Enter records.'
     Wait-PrismText 'NATIVE_OUTPUT_GUARD_OK'
     Wait-PrismText ('NATIVE_FRAME_' + [char]0x6f22 + [char]0x5b57 + ' ' + [char]::ConvertFromUtf32(0x1f9ea))
     Wait-PrismText '[1] r> '
@@ -119,21 +127,24 @@ try {
     $secondData = Join-Path $temporary 'second-file.txt'
     [IO.File]::WriteAllText($firstData, "first`n", [Text.ASCIIEncoding]::new())
     [IO.File]::WriteAllText($secondData, "second`n", [Text.ASCIIEncoding]::new())
+    $importOffset = $session.Snapshot().Length
     Send-PrismExpression '/im'
-    Wait-PrismText '[2] r> /import'
+    Wait-PrismText '[2] r> /import' $importOffset
     $paths = (ConvertTo-Json -InputObject ($firstData.Replace('\', '/')) -Compress) + "`n" +
         (ConvertTo-Json -InputObject ($secondData.Replace('\', '/')) -Compress)
+    $importOffset = $session.Snapshot().Length
     Send-PrismExpression $paths
-    Wait-PrismText '[3] r> '
+    Wait-PrismText '[3] r> ' $importOffset
     Send-PrismExpression 'stopifnot(identical(`2026 first data.txt`, "first"), identical(`second-file.txt`, "second")); cat(paste0("FIRST_", "IMPORT_OK\n"))'
     Wait-PrismText 'FIRST_IMPORT_OK'
+    Write-Host 'PASS: first-command multiline import with literal filenames.'
     Wait-PrismText '[4] r> '
     Send-PrismExpression 'numbered_probe <- 1L'
     Wait-PrismText '[5] r> '
     Send-PrismExpression ':recall 4'
     Wait-PrismText '[6] r> numbered_probe <- 1L'
     $resumeOffset = $session.Snapshot().Length
-    $session.Send("`r")
+    $session.SendKey(13, 13, 0)
     Wait-PrismText '[7] r> ' $resumeOffset
 
     # Verify a real multidimensional array view and its independent axes.
@@ -155,6 +166,7 @@ try {
     $arrayOffset = $session.Snapshot().Length
     $session.Send('q')
     Wait-PrismText '[9] r> ' $arrayOffset
+    Write-Host 'PASS: numbered recall and multidimensional array slices.'
 
     # A shell program receives the ordinary terminal and quoted paths stay
     # intact. Generated output differs from the typed command to avoid an echo
@@ -179,6 +191,7 @@ try {
     Wait-PrismText 'r> ' $resumeOffset
     Send-PrismExpression 'stopifnot(identical(.Last.value,7L)); cat(paste0("SHELL_", "RECOVERED\n"))'
     Wait-PrismText 'SHELL_RECOVERED' $resumeOffset
+    Write-Host 'PASS: shell arguments, status and recovery.'
 
     # Both theme changes use an empty input prompt at the same terminal size.
     # These assertions verify the real Rterm -> ConPTY output path; the R model
@@ -192,7 +205,10 @@ try {
 
     Send-PrismExpression ':ai'
     Wait-PrismText 'AI provider (current:'
-    $session.Send("/ChatGPT`r`r")
+    $session.SendLiteral('/ChatGPT')
+    $session.SendKey(13, 13, 0)
+    Start-Sleep -Milliseconds 150
+    $session.SendKey(13, 13, 0)
     Wait-PrismText 'AI provider: ChatGPT'
     Send-PrismExpression ':ai mistral'
     Wait-PrismText 'AI provider: Mistral'
@@ -218,77 +234,85 @@ try {
     Wait-PrismText ('UNICODE_' + $objectValue)
 
     # Enter inside bracketed paste cannot submit the buffer.
-    $session.Send("$esc[200~cat(paste0(`"PASTE_`", 99, `"\n`"))`n$esc[201~")
+    $session.SendLiteral("$esc[200~cat(paste0(`"PASTE_`", 99, `"\n`"))`n$esc[201~")
     Start-Sleep -Milliseconds 250
     if ((Get-PrismPlainText $session.Snapshot()).Contains('PASTE_99')) {
         throw 'Bracketed paste executed before an explicit Enter.'
     }
-    $session.Send("`r")
+    $session.SendKey(13, 13, 0)
     Wait-PrismText 'PASTE_99'
 
     # A complete expression followed by Ctrl+J stays in the multiline editor.
-    $session.Send('cat(paste0("CTRLJ_", 40, "\n"))' + [char]10)
+    $session.SendLiteral('cat(paste0("CTRLJ_", 40, "\n"))')
+    $session.SendKey(74, 10, 8)
     Start-Sleep -Milliseconds 250
     if ((Get-PrismPlainText $session.Snapshot()).Contains('CTRLJ_40')) {
         throw 'Ctrl+J submitted the expression instead of inserting a newline.'
     }
-    $session.Send('cat(paste0("CTRLJ_SECOND_", 2, "\n"))' + "`r")
+    $session.SendLiteral('cat(paste0("CTRLJ_SECOND_", 2, "\n"))')
+    $session.SendKey(13, 13, 0)
     Wait-PrismText 'CTRLJ_40'
     Wait-PrismText 'CTRLJ_SECOND_2'
 
     # Undo a deliberately invalid second paste and verify actual evaluation.
     $journalOffset = $session.Snapshot().Length
-    $session.Send("$esc[200~" + 'cat(paste0("JOURNAL_", 6 * 7, "\n"))' + "$esc[201~")
+    $session.SendLiteral("$esc[200~" + 'cat(paste0("JOURNAL_", 6 * 7, "\n"))' + "$esc[201~")
     Start-Sleep -Milliseconds 100
-    $session.Send("$esc[200~" + ' unexpected_token' + "$esc[201~")
+    $session.SendLiteral("$esc[200~" + ' unexpected_token' + "$esc[201~")
     Start-Sleep -Milliseconds 100
-    $session.Send([string][char]26)
+    $session.SendKey(90, 26, 8)
     Start-Sleep -Milliseconds 100
-    $session.Send("`r")
+    $session.SendKey(13, 13, 0)
     Wait-PrismText 'JOURNAL_42' $journalOffset
     # Redo a removed expression via the native Ctrl+Y key path.
     $journalOffset = $session.Snapshot().Length
-    $session.Send("$esc[200~" + 'cat(paste0("REDO_", 21 * 2, "\n"))' + "$esc[201~")
+    $session.SendLiteral("$esc[200~" + 'cat(paste0("REDO_", 21 * 2, "\n"))' + "$esc[201~")
     Start-Sleep -Milliseconds 100
-    $session.Send([string][char]26)
+    $session.SendKey(90, 26, 8)
     Start-Sleep -Milliseconds 100
-    $session.Send([string][char]25)
+    $session.SendKey(89, 25, 8)
     Start-Sleep -Milliseconds 100
-    $session.Send("`r")
+    $session.SendKey(13, 13, 0)
     Wait-PrismText 'REDO_42' $journalOffset
 
     # Verify a long single logical line really reaches R, including its tail.
     $longOffset = $session.Snapshot().Length
     $longCode = 'cat(paste0("LONG_", nchar("' + ('a' * 12000) + 'TAIL"), "\n"))'
-    $session.Send("$esc[200~" + $longCode + "$esc[201~")
+    $session.SendLiteral("$esc[200~" + $longCode + "$esc[201~")
     Start-Sleep -Milliseconds 250
-    $session.Send("`r")
+    $session.SendKey(13, 13, 0)
     Wait-PrismText 'LONG_12004' $longOffset
 
     # Clear all logical lines with Alt+U, then type a fresh expression.
-    $session.Send("$esc[200~" + "stop('must not run')`ninvalid(" + "$esc[201~")
+    $session.SendLiteral("$esc[200~" + "stop('must not run')`ninvalid(" + "$esc[201~")
     Start-Sleep -Milliseconds 100
-    $session.Send($esc + 'u')
+    $session.SendKey(85, 117, 2)
     Start-Sleep -Milliseconds 100
     Send-PrismExpression 'cat(paste0("CLEAR_", 42, "\n"))'
     Wait-PrismText 'CLEAR_42'
 
     # Cancel an incomplete expression, then confirm the console remains usable.
-    $session.Send('this_must_not_run(' + [char]3)
+    $session.SendLiteral('this_must_not_run(')
+    $session.SendKey(67, 3, 8)
     Start-Sleep -Milliseconds 150
     Send-PrismExpression 'cat(paste0("CANCEL_", 21 * 2, "\n"))'
     Wait-PrismText 'CANCEL_42'
 
     Send-PrismExpression 'prism_completion_object <- 17L; cat(paste0("READY_", "COMPLETION", "\n"))'
     Wait-PrismText 'READY_COMPLETION'
-    $session.Send('cat(paste0("COMPLETION_", prism_completion_o' + [char]9)
+    $session.SendLiteral('cat(paste0("COMPLETION_", prism_completion_o')
+    $session.SendKey(9, 9, 0)
     Start-Sleep -Milliseconds 100
-    $session.Send(', "\n"))' + "`r")
+    $session.SendLiteral(', "\n"))')
+    $session.SendKey(13, 13, 0)
     Wait-PrismText 'COMPLETION_17'
-    $session.Send('cat(paste0("PIPE_", 1:3' + $esc + 'm')
+    $session.SendLiteral('cat(paste0("PIPE_", 1:3')
+    $session.SendKey(77, 109, 2)
     Start-Sleep -Milliseconds 100
-    $session.Send(' sum(), "\n"))' + "`r")
+    $session.SendLiteral(' sum(), "\n"))')
+    $session.SendKey(13, 13, 0)
     Wait-PrismText 'PIPE_6'
+    Write-Host 'PASS: evaluation, clipboard, Unicode, undo/redo, long input and completion.'
 
     $session.Resize(90, 32)
     Start-Sleep -Milliseconds 250
@@ -319,15 +343,28 @@ try {
         throw 'Leaving the REPL did not forward the cursor-color reset through ConPTY.'
     }
     Write-Output 'PASS: Windows ConPTY process RAM, shell quoting/status/pause recovery, theme-aware cursor contrast and reset, buffered Unicode frames, mouse input, Ctrl+J, output lifetime, restoration, conditions, paste, completion, pipe, and resize.'
+} catch {
+    $primaryFailure = $_
+    throw
 } finally {
-    if ($session) {
-        try {
-            [IO.File]::WriteAllText([IO.Path]::GetFullPath($LogPath),
-                                  $session.Snapshot(), [Text.UTF8Encoding]::new($false))
-        } finally { $session.Dispose() }
+    $cleanupFailure = $null
+    try {
+        if ($session) {
+            try {
+                [IO.File]::WriteAllText([IO.Path]::GetFullPath($LogPath),
+                    $session.Snapshot(), [Text.UTF8Encoding]::new($false))
+            } finally { $session.Dispose() }
+        }
+    } catch { $cleanupFailure = $_ }
+    finally {
+        foreach ($name in $oldEnvironment.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $oldEnvironment[$name], 'Process')
+        }
+        try { Remove-PrismProbeDirectory $temporary }
+        catch { if (-not $cleanupFailure) { $cleanupFailure = $_ } }
     }
-    foreach ($name in $oldEnvironment.Keys) {
-        [Environment]::SetEnvironmentVariable($name, $oldEnvironment[$name], 'Process')
+    if ($cleanupFailure) {
+        if ($primaryFailure) { Write-Warning "Additional console cleanup failure: $cleanupFailure" }
+        else { throw $cleanupFailure }
     }
-    if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Recurse -Force }
 }

@@ -8,7 +8,7 @@ Run in the extracted repository directory's parent (adjust the folder name as ne
 
 ```sh
 R CMD build prismrepl-main
-R CMD check --as-cran --no-manual prismrepl_0.7.0.9019.tar.gz
+R CMD check --as-cran --no-manual prismrepl_0.7.0.9020.tar.gz
 ```
 
 Remove `--no-manual` once LaTeX is working to check the complete PDF manual.
@@ -135,7 +135,7 @@ benchmark script for both. In Bash, with the working directory at the repository
 ```sh
 mkdir -p "$HOME/prism-benchmark/baseline" "$HOME/prism-benchmark/candidate"
 R CMD INSTALL -l "$HOME/prism-benchmark/baseline" /path/to/prismrepl_0.6.10.tar.gz
-R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9019.tar.gz
+R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9020.tar.gz
 R_LIBS="$HOME/prism-benchmark/baseline" Rscript --vanilla tools/benchmark-enhancements.R baseline.tsv
 R_LIBS="$HOME/prism-benchmark/candidate" Rscript --vanilla tools/benchmark-enhancements.R candidate.tsv
 Rscript --vanilla tools/compare-enhancements.R baseline.tsv candidate.tsv
@@ -203,7 +203,22 @@ shell probe checks the complete restored terminal state before permitting R to
 exit and polls the child until it has been reaped. This avoids dependence on
 the Python timed-wait backend.
 
-The macOS build workflows prepare the same Homebrew utilities that setup-r
-requires in a separate, bounded step with visible output and retries. This
-makes infrastructure failures diagnosable without skipping the native macOS
-matrix or the package checks. A failed utility installation still fails CI.
+The Windows test host uses the Win32 input-record protocol for native editor
+input, including bracketed paste delimiters, Unicode and key modifiers. A
+raw VT paste sent to ConPTY can lose its delimiters before reaching the native
+input reader. The console probe checks a multiline Unicode paste and distinct
+Ctrl+J/Enter events before exercising the editor. Raw input is still used for
+ordinary cooked-console startup and the independent transport check. On failure,
+CI preserves the console and launcher transcripts as artifacts. The probes wait
+for child termination before deleting temporary DLLs; cleanup failures are
+reported without hiding the original exception.
+
+ARM64 macOS continues to prepare setup-r's Homebrew utilities in a bounded
+step. Intel macOS uses the version resolver and official binary installers
+for R and its matching Fortran compiler directly. setup-r then configures the
+library and repositories without reinstalling R. The selected R version and
+native architecture are checked explicitly. The workflows use `--no-manual`;
+this package has neither PDF vignettes nor a shell configure script, so the
+Intel job does not require installing qpdf, Ghostscript or checkbashisms for
+these checks. Existing utilities remain available. No architecture, package
+check or terminal probe is skipped.

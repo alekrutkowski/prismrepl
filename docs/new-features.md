@@ -99,7 +99,9 @@ C:\Data with spaces\survey.xlsx
 
 Type `:import` (or `:im`) and press Enter to open a paste-ready draft.
 Paste the paths with your terminal's paste shortcut or Alt+V, review them,
-and press Enter to import. With a slash command prefix, use `/im`.
+and press Enter to import. On Windows, prefer Alt+V or `:im c` for multiline
+clipboard imports if the terminal does not preserve bracketed paste. With a
+slash command prefix, use `/im` or `/im c`.
 Opening this draft does not access the clipboard. If you want Prism to
 read the clipboard explicitly and stage all its text at once, use
 `:import clipboard` (or `:im c`). The former `:import --clipboard` spelling

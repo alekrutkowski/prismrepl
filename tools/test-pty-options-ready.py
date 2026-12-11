@@ -6,6 +6,7 @@ function. It never starts R or opens a terminal.
 import ast
 import contextlib
 import io
+import json
 import os
 import subprocess
 import sys
@@ -299,6 +300,68 @@ class PromptReadinessTests(unittest.TestCase):
         helper = (TOOLS / "prepare-macos-utils.sh").read_text(encoding="utf-8")
         self.assertIn("brew install qpdf pkgconfig checkbashisms ghostscript", helper)
         self.assertIn("exit 1", helper)
+
+
+    def test_windows_probes_send_native_records_not_raw_vt_paste(self):
+        for name in ("windows-console-smoke.ps1", "windows-launch-smoke.ps1"):
+            text = (TOOLS / name).read_text(encoding="utf-8")
+            self.assertIn('$session.SendLiteral("$esc[200~', text)
+            self.assertNotIn('$session.Send("$esc[200~', text)
+            self.assertIn('$session.SendKey(13, 13, 0)', text)
+            self.assertIn('if ($primaryFailure) { Write-Warning', text)
+            self.assertIn('Remove-PrismProbeDirectory', text)
+        text = (TOOLS / "windows-launch-smoke.ps1").read_text(encoding="utf-8")
+        self.assertIn("Wait-Text '[1] r> '", text)
+        self.assertNotIn("Wait-Text 'r> '\n", text)
+        fixture = (TOOLS / "native/windows-console-session.R").read_text(encoding="utf-8")
+        self.assertIn('NATIVE_PASTE_READY', fixture)
+        self.assertIn('identical(event$type, "paste")', fixture)
+        self.assertIn('NATIVE_PASTE_OK', fixture)
+
+    def test_conpty_cleanup_waits_before_releasing_loaded_dll(self):
+        text = (TOOLS / "native/ConptyHost.cs").read_text(encoding="utf-8")
+        dispose = text.split('public void Dispose()', 1)[1]
+        self.assertLess(dispose.index('TerminateProcess(process, 1)'),
+                        dispose.index('WaitForSingleObject(process, 10000)'))
+        self.assertLess(dispose.index('WaitForSingleObject(process, 10000)'),
+                        dispose.index('CloseHandle(process)'))
+        self.assertIn('} finally {', dispose)
+
+    def test_intel_resolver_rejects_mismatched_release_or_non_https_binary(self):
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = Path(directory) / 'resolved.json'
+            def resolve(version, url, requested):
+                fixture.write_text(json.dumps({'version': version, 'url': url}), encoding='utf-8')
+                return subprocess.run([sys.executable, str(TOOLS / 'resolve-macos-intel-r.py'),
+                                       str(fixture), requested], capture_output=True, text=True)
+            url = 'https://cran.r-project.org/bin/macosx/R-4.5.0-x86_64.pkg'
+            result = resolve('4.5.0', url, '4.5.0')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(result.stdout.splitlines(), ['4.5.0', url])
+            self.assertEqual(resolve('4.5.0', url, '4.5').returncode, 0)
+            self.assertEqual(resolve('4.5.0', url, 'release').returncode, 0)
+            for version, binary, request in [('4.6.2', url, '4.5.0'),
+                                             ('4.4.3', url, 'release'),
+                                             ('4.5.0', url.replace('https:', 'http:'), 'release'),
+                                             ('4.5.0', url + '.zip', 'release')]:
+                self.assertNotEqual(resolve(version, binary, request).returncode, 0)
+
+    def test_intel_ci_keeps_exact_release_and_does_not_run_brew_preflight(self):
+        for name in ('check.yaml', 'release.yaml'):
+            text = (TOOLS.parent / '.github/workflows' / name).read_text(encoding='utf-8')
+            self.assertIn("runner.os == 'macOS' && runner.arch == 'ARM64'", text)
+            self.assertIn('run: bash tools/prepare-macos-intel-r.sh', text)
+            self.assertIn("install-r: ${{ matrix.os != 'macos-15-intel' }}", text)
+            self.assertIn('r-version: ${{ steps.intel-r.outputs.version ||', text)
+            self.assertIn('PRISM_EXPECTED_R_VERSION: ${{ steps.intel-r.outputs.version }}', text)
+            self.assertIn('windows-console-smoke.log', text)
+            self.assertIn('windows-launch-smoke.log', text)
+            self.assertIn('error-on: \'"warning"\'', text)
+        script = (TOOLS / 'prepare-macos-intel-r.sh').read_text(encoding='utf-8')
+        self.assertNotIn('brew install', script)
+        self.assertIn('rversions/resolve/$requested/mac/x86_64', script)
+        self.assertIn('[[ "$actual" == "$version" ]]', script)
+        self.assertIn('sudo installer -pkg "$work/R.pkg"', script)
 
 
 if __name__ == "__main__":

@@ -3,6 +3,7 @@
 using System;
 using System.ComponentModel;
 using System.IO;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -170,6 +171,47 @@ namespace PrismRepl.Tests {
             }
         }
 
+        // ConPTY consumes raw VT paste delimiters when its client uses
+        // ReadConsoleInputW with ENABLE_VIRTUAL_TERMINAL_INPUT disabled.
+        // Encode native key records as Windows Terminal does (win32-input-mode).
+        // Keep Send() for ordinary cooked-console transport tests.
+        private static void AppendKey(StringBuilder wire, int vk, int character,
+                                      int modifiers, int repeat) {
+            wire.AppendFormat(CultureInfo.InvariantCulture,
+                "\u001b[{0};0;{1};1;{2};{3}_", vk, character, modifiers, repeat);
+        }
+
+        public static string EncodeKey(int vk, int character, int modifiers) {
+            if (vk < 0 || vk > 65535 || character < 0 || character > 65535 ||
+                modifiers < 0 || modifiers > 65535) throw new ArgumentOutOfRangeException();
+            StringBuilder wire = new StringBuilder();
+            AppendKey(wire, vk, character, modifiers, 1);
+            return wire.ToString();
+        }
+
+        public void SendKey(int vk, int character, int modifiers) {
+            Send(EncodeKey(vk, character, modifiers));
+        }
+
+        public static string EncodeLiteral(string text) {
+            StringBuilder wire = new StringBuilder();
+            for (int i = 0; i < text.Length; ) {
+                // Preserve UTF-16 code units (including surrogate pairs) and
+                // LF/CR independently. Repeated ordinary characters can be
+                // represented by a single console repeat record.
+                int count = 1;
+                while (count < 65535 && i + count < text.Length &&
+                       text[i + count] == text[i] && !Char.IsSurrogate(text[i])) count++;
+                AppendKey(wire, 0, text[i], 0, count);
+                i += count;
+            }
+            return wire.ToString();
+        }
+
+        public void SendLiteral(string text) {
+            Send(EncodeLiteral(text));
+        }
+
         public void Resize(short width, short height) {
             Marshal.ThrowExceptionForHR(ResizePseudoConsole(console, new Coord(width, height)));
         }
@@ -193,13 +235,22 @@ namespace PrismRepl.Tests {
         public void Dispose() {
             if (disposed) return;
             disposed = true;
-            if (process != IntPtr.Zero && !HasExited) TerminateProcess(process, 1);
-            if (inputWrite != IntPtr.Zero) { CloseHandle(inputWrite); inputWrite = IntPtr.Zero; }
-            // Keep the reader alive while ClosePseudoConsole flushes pending output.
-            if (console != IntPtr.Zero) { ClosePseudoConsole(console); console = IntPtr.Zero; }
-            if (reader != null) reader.Join(5000);
-            if (outputRead != IntPtr.Zero) { CloseHandle(outputRead); outputRead = IntPtr.Zero; }
-            if (process != IntPtr.Zero) { CloseHandle(process); process = IntPtr.Zero; }
+            // TerminateProcess is asynchronous. Reap the child before its
+            // loaded DLLs and private working directory are removed.
+            try {
+                if (process != IntPtr.Zero && !HasExited) {
+                    if (!TerminateProcess(process, 1) && !HasExited) Check(false);
+                    if (WaitForSingleObject(process, 10000) != 0)
+                        throw new IOException("Timed out waiting for the ConPTY child to terminate.");
+                }
+            } finally {
+                if (inputWrite != IntPtr.Zero) { CloseHandle(inputWrite); inputWrite = IntPtr.Zero; }
+                // Keep the reader alive while ClosePseudoConsole flushes pending output.
+                if (console != IntPtr.Zero) { ClosePseudoConsole(console); console = IntPtr.Zero; }
+                if (reader != null) reader.Join(5000);
+                if (outputRead != IntPtr.Zero) { CloseHandle(outputRead); outputRead = IntPtr.Zero; }
+                if (process != IntPtr.Zero) { CloseHandle(process); process = IntPtr.Zero; }
+            }
         }
     }
 }

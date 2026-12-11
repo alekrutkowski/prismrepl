@@ -1,3 +1,50 @@
+# Validation of prismrepl 0.7.0.9020
+
+GitHub Actions run 48796741169 (attempt 1, 0.7.0.9019, 11 December 2026):
+11/12 package checks report `Status: OK`. Both optional-reader checks and
+all 75 POSIX terminal probes on four Ubuntu configurations and macOS ARM64
+pass. The standalone cmd.exe ConPTY transport probe passes on all four
+Windows runners. The subsequent Windows console and launcher probes fail:
+the console captures a concatenated file-path paste without its newline or
+bracketed-paste delimiters, and two jobs report a secondary DLL deletion
+failure. The launcher begins sending input at the unnumbered startup prompt,
+before the native editor is ready. Intel macOS fails before R installation:
+Homebrew attempts a lengthy source build of CMake during the utilities
+preflight and exhausts the step timeout.
+
+Targeted changes:
+
+- Use the Win32 input-record protocol for Windows native editor input, keeping
+  raw VT transport for the cooked console. The encoder preserves UTF-16 code
+  units, repeat counts, newlines and key modifiers. A live native-input
+  assertion checks a multiline Unicode paste and Ctrl+J versus Enter before
+  the REPL probe. The launcher waits for a numbered prompt. This is a
+  test-host correction, not a change to the user's Windows paste behavior;
+  Alt+V and `:im c` remain the reliable explicit clipboard alternatives.
+- Wait for a terminated Windows child before deleting its private DLL and
+  temporary directory, retry removal within a fixed bound, preserve the
+  primary exception, and upload raw console and launcher transcripts from
+  failed jobs. Checkpoint messages improve diagnosis.
+- Intel macOS resolves the requested R version with the same R-hub service
+  used by setup-r, installs the official R and matching Fortran binary
+  installers, and verifies the exact version and native architecture.
+  setup-r continues to configure the library and repositories. Avoid the
+  unrelated Homebrew source builds on Intel; no PDF vignettes or shell
+  configure scripts require those extra utilities, and both workflows
+  already use --no-manual. ARM64 setup remains unchanged. All twelve check
+  configurations and six native release targets remain enabled.
+
+Local validation: 52 Python tests pass (7 documentation, 12 archive,
+11 manifest and 22 terminal harness tests). Native key/mouse parser tests
+and real Linux PTY restoration pass. Both workflow YAML files parse and
+shell helper syntax passes. Production R and C sources are unchanged.
+The new live Windows input-record probe and Intel macOS binary-install
+workflow require hosted verification. No hosted success is claimed for
+this revision. Convenience source archives must be built with R CMD build
+before CRAN checking.
+
+---
+
 # Validation of prismrepl 0.7.0.9019
 
 GitHub Actions run 48765866853 (attempt 1, 0.7.0.9018, 11 December 2026):

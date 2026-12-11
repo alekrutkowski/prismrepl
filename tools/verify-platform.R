@@ -8,3 +8,7 @@ stopifnot("R must be 64-bit" = .Machine$sizeof.pointer == 8L,
           "runner must use native R for the requested architecture" = identical(actual, expected))
 cat(R.version.string, "\n", R.version$platform, "\n", actual, "\n", sep = "")
 
+
+expected_version <- Sys.getenv("PRISM_EXPECTED_R_VERSION")
+if (nzchar(expected_version)) stopifnot("R must match the resolved release" =
+  identical(as.character(getRversion()), expected_version))

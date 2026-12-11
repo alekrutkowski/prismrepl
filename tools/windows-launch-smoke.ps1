@@ -1,7 +1,9 @@
 # Explicit launcher integration on a real Windows ConPTY. No network access.
 [CmdletBinding()]
-param([string] $Rterm = '', [int] $TimeoutSeconds = 45)
+param([string] $Rterm = '', [int] $TimeoutSeconds = 45, [string] $LogPath = 'windows-launch-smoke.log')
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'windows-probe-cleanup.ps1')
+$primaryFailure = $null
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
     throw 'Windows ConPTY is required.'
 }
@@ -36,9 +38,9 @@ function Wait-Text([string] $marker, [int] $After = 0, [switch] $Raw) {
     throw "Missing '$marker' in launcher output (Rterm $state, captured $($session.Snapshot().Length) characters): $(Plain $session.Snapshot())"
 }
 function Send-Prism([string] $text) {
-    $session.Send("$esc[200~" + $text + "$esc[201~")
+    $session.SendLiteral("$esc[200~" + $text + "$esc[201~")
     Start-Sleep -Milliseconds 100
-    $session.Send("`r")
+    $session.SendKey(13, 13, 0)
 }
 try {
     New-Item -ItemType Directory -Path $directory | Out-Null
@@ -73,12 +75,13 @@ try {
         $arguments = '--quiet --no-save --no-environ --no-site-file'
         if (-not $restore) { $arguments += ' --no-restore' }
         $session = [PrismRepl.Tests.ConptyHost]::new($Rterm, $arguments, $directory, 120, 30)
-        Wait-Text 'r> '
+        Wait-Text '[1] r> '
         Start-Sleep -Milliseconds 150
         $offset = $session.Snapshot().Length
         Send-Prism 'cat(paste("LAUNCH", profile_probe, get0("restored_probe", ifnotfound=0L), first_probe, is.function(install.packages), is.function(lm), sep="_"), "\n")'
         $expected = if ($restore) { 'LAUNCH_21_22_23_TRUE_TRUE' } else { 'LAUNCH_21_0_100_TRUE_TRUE' }
         Wait-Text $expected $offset
+        Wait-Text '[2] r> ' $offset
         Start-Sleep -Milliseconds 150
         $offset = $session.Snapshot().Length
         Send-Prism ':quit'
@@ -90,13 +93,31 @@ try {
             throw 'The ordinary R session did not exit successfully.'
         }
         Write-Output "PASS: deferred Windows startup, restored=$restore, ordinary R return."
+        [IO.File]::AppendAllText([IO.Path]::GetFullPath($LogPath), $session.Snapshot(), [Text.UTF8Encoding]::new($false))
         $session.Dispose()
         $session = $null
     }
+} catch {
+    $primaryFailure = $_
+    throw
 } finally {
-    if ($session) { $session.Dispose() }
-    foreach ($name in $oldEnvironment.Keys) {
-        [Environment]::SetEnvironmentVariable($name, $oldEnvironment[$name], 'Process')
+    $cleanupFailure = $null
+    try {
+        if ($session) {
+            try {
+                [IO.File]::AppendAllText([IO.Path]::GetFullPath($LogPath), $session.Snapshot(), [Text.UTF8Encoding]::new($false))
+            } finally { $session.Dispose() }
+        }
+    } catch { $cleanupFailure = $_ }
+    finally {
+        foreach ($name in $oldEnvironment.Keys) {
+            [Environment]::SetEnvironmentVariable($name, $oldEnvironment[$name], 'Process')
+        }
+        try { Remove-PrismProbeDirectory $directory }
+        catch { if (-not $cleanupFailure) { $cleanupFailure = $_ } }
     }
-    if (Test-Path -LiteralPath $directory) { Remove-Item -LiteralPath $directory -Recurse -Force }
+    if ($cleanupFailure) {
+        if ($primaryFailure) { Write-Warning "Additional launcher cleanup failure: $cleanupFailure" }
+        else { throw $cleanupFailure }
+    }
 }
