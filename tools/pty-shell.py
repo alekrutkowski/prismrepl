@@ -14,7 +14,6 @@ import pty
 import select
 import shlex
 import shutil
-import signal
 import struct
 import subprocess
 import sys
@@ -23,7 +22,8 @@ import termios
 import time
 import unicodedata
 
-from pty_support import matches_repl_prompt, terminal_snapshot
+from pty_support import (matches_repl_prompt, terminal_snapshot,
+                         wait_process_exit, terminate_process_group)
 
 
 source = Path(__file__).with_name("pty-fullscreen.py")
@@ -235,7 +235,7 @@ def exercise(layout):
         assert process.poll() is None, "R exited before the restoration checkpoint"
         assert terminal_snapshot(slave) == original_modes, "Shell commands leaked terminal input settings"
         Path(environment["PRISM_SHELL_EXIT_GATE"]).touch()
-        assert process.wait(timeout=10) == 0
+        assert wait_process_exit(process, 10, collect) == 0
         expected = shell_calls + 1 if layout == "fullscreen" else 0
         assert model.enters == model.leaves == expected
         assert model.alternate_scrolls == 0, model.alternate_scrolls
@@ -251,16 +251,12 @@ def exercise(layout):
         log = os.environ.get("PRISM_PTY_SHELL_LOG")
         if log:
             Path(log + "." + layout + ".ansi").write_bytes(raw)
-        if process.poll() is None:
-            os.killpg(process.pid, signal.SIGTERM)
-            try:
-                process.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
-                process.wait(timeout=5)
-        os.close(master)
-        os.close(slave)
-        temporary.cleanup()
+        try:
+            terminate_process_group(process)
+        finally:
+            os.close(master)
+            os.close(slave)
+            temporary.cleanup()
 
 
 for mode in ("fullscreen", "inline", "basic"):

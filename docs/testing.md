@@ -8,7 +8,7 @@ Run in the extracted repository directory's parent (adjust the folder name as ne
 
 ```sh
 R CMD build prismrepl-main
-R CMD check --as-cran --no-manual prismrepl_0.7.0.9018.tar.gz
+R CMD check --as-cran --no-manual prismrepl_0.7.0.9019.tar.gz
 ```
 
 Remove `--no-manual` once LaTeX is working to check the complete PDF manual.
@@ -135,7 +135,7 @@ benchmark script for both. In Bash, with the working directory at the repository
 ```sh
 mkdir -p "$HOME/prism-benchmark/baseline" "$HOME/prism-benchmark/candidate"
 R CMD INSTALL -l "$HOME/prism-benchmark/baseline" /path/to/prismrepl_0.6.10.tar.gz
-R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9018.tar.gz
+R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9019.tar.gz
 R_LIBS="$HOME/prism-benchmark/baseline" Rscript --vanilla tools/benchmark-enhancements.R baseline.tsv
 R_LIBS="$HOME/prism-benchmark/candidate" Rscript --vanilla tools/benchmark-enhancements.R candidate.tsv
 Rscript --vanilla tools/compare-enhancements.R baseline.tsv candidate.tsv
@@ -191,3 +191,19 @@ array-page rendering. Use 0.7.0.9010 as the pre-array-viewer baseline, or
 compare two newer versions under the same R build, hardware and settings.
 The old flat-array view and the new table render different content, so their
 uncached array timings are not directly equivalent.
+
+### Hosted terminal and toolchain diagnostics
+
+Windows terminal jobs run `tools/windows-conpty-transport.ps1` independently
+of the R console and launcher probes. The transport test exercises startup
+output, input, generated output and process exit over a real ConPTY. Use
+`tools/windows-r-tools.ps1` to resolve the actual R bin directory via Rscript;
+do not independently select R.exe and Rterm.exe from PATH. On macOS, the
+shell probe checks the complete restored terminal state before permitting R to
+exit and polls the child until it has been reaped. This avoids dependence on
+the Python timed-wait backend.
+
+The macOS build workflows prepare the same Homebrew utilities that setup-r
+requires in a separate, bounded step with visible output and retries. This
+makes infrastructure failures diagnosable without skipping the native macOS
+matrix or the package checks. A failed utility installation still fails CI.

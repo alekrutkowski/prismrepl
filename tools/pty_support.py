@@ -82,3 +82,62 @@ def isolated_clipboard(directory, environment):
                        PRISM_TEST_CLIPBOARD_FILE=str(clipboard),
                        PATH=str(helpers) + os.pathsep + environment.get("PATH", ""))
     return clipboard
+
+
+def wait_process_exit(process, timeout, pump=None):
+    """Reap a child using nonblocking waitpid (Popen.poll), not timed wait.
+
+    On Darwin, a timed Popen.wait can use a kqueue process notification;
+    the 2026-12-11 CI log shows that path timing out after R had completed
+    the restoration checkpoint. Poll also drains terminal output while R
+    exits, so an output-producing child cannot block on a full PTY.
+    """
+    import subprocess
+    import time
+    deadline = time.monotonic() + timeout
+    while True:
+        status = process.poll()
+        if status is not None:
+            if pump is not None:
+                pump(0.05)
+            return status
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise subprocess.TimeoutExpired(process.args, timeout)
+        interval = min(0.05, remaining)
+        if pump is None:
+            time.sleep(interval)
+        else:
+            pump(interval)
+            # PTY EOF can return immediately while the child is still exiting.
+            time.sleep(min(0.005, interval))
+
+
+def terminate_process_group(process):
+    """Terminate a private PTY session, including any foreground children.
+
+    A group can disappear between poll and killpg. Ignore that race only
+    after reaping the leader; an actual failure to stop a live group remains
+    an error. Never use a PID after the leader has already been reaped.
+    """
+    import os
+    import signal
+    import subprocess
+    if process.poll() is not None:
+        return
+    for sig, timeout in ((signal.SIGTERM, 3), (signal.SIGKILL, 5)):
+        if process.poll() is not None:
+            return
+        try:
+            os.killpg(process.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            # macOS can return EPERM when the controlling session vanishes.
+            # A real permission failure on a live child must not be hidden.
+            wait_process_exit(process, 0.5)
+            return
+        try:
+            wait_process_exit(process, timeout)
+            return
+        except subprocess.TimeoutExpired:
+            if sig == signal.SIGKILL:
+                raise

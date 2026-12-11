@@ -28,10 +28,12 @@ function Wait-Text([string] $marker, [int] $After = 0, [switch] $Raw) {
         $text = $text.Substring([Math]::Min($After, $text.Length))
         if (-not $Raw) { $text = Plain $text }
         if ($text.Contains($marker)) { return }
+        if (-not $Raw -and $marker.EndsWith('> ') -and $text.Contains($marker.TrimEnd())) { return }
         if ($session.HasExited) { break }
         Start-Sleep -Milliseconds 50
     }
-    throw "Missing '$marker' in launcher output: $(Plain $session.Snapshot())"
+    $state = if ($session.HasExited) { "exited with code $($session.ExitCode)" } else { 'still running' }
+    throw "Missing '$marker' in launcher output (Rterm $state, captured $($session.Snapshot().Length) characters): $(Plain $session.Snapshot())"
 }
 function Send-Prism([string] $text) {
     $session.Send("$esc[200~" + $text + "$esc[201~")
@@ -40,13 +42,11 @@ function Send-Prism([string] $text) {
 }
 try {
     New-Item -ItemType Directory -Path $directory | Out-Null
-    $rscript = (Get-Command Rscript.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
-    if (-not $Rterm) {
-        $cmd = Get-Command Rterm.exe -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
-        if ($cmd) { $Rterm = $cmd.Source }
-        else { $Rterm = (& $rscript --vanilla -e 'cat(file.path(R.home("bin"), "Rterm.exe"))').Trim() }
-    }
-    $Rterm = (Resolve-Path -LiteralPath $Rterm).Path
+    . (Join-Path $PSScriptRoot 'windows-r-tools.ps1')
+    $rTools = Get-PrismRTools $Rterm
+    $rscript = $rTools.Rscript
+    $Rterm = $rTools.Rterm
+    Write-Host "Launcher probe Rterm: $Rterm"
     if (-not ('PrismRepl.Tests.ConptyHost' -as [type])) {
         Add-Type -Path (Join-Path $PSScriptRoot 'native/ConptyHost.cs')
     }

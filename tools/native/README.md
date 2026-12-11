@@ -84,6 +84,7 @@ No production terminal behavior is changed by either test barrier.
 After installing the package, run from its repository root in PowerShell:
 
 ```powershell
+pwsh -NoProfile -File tools/windows-conpty-transport.ps1
 pwsh -NoProfile -File tools/windows-console-smoke.ps1
 ```
 
@@ -93,7 +94,15 @@ requires Windows 10 version 1809 or later and the Rtools corresponding to R.
 The package itself has no PowerShell, C#, or .NET dependency.
 
 The test creates a real Windows pseudoconsole with `CreatePseudoConsole`, then
-starts Rterm inside it. It reads output on a separate thread to prevent pipe
+starts Rterm inside it. The test host requests fresh standard console handles
+with `STARTF_USESTDHANDLES` and zero-valued handles, as in Windows Terminal,
+so a redirected CI host cannot divert Rterm I/O into the workflow log. The
+independent transport test verifies captured output and generated responses
+from cmd.exe without loading R. Both R probes resolve R.exe, Rterm.exe and
+Rscript.exe from the bin directory reported by the selected Rscript. This
+prevents a preinstalled R release from replacing the requested R-devel or
+minimum-version installation. The transport is also tested in CI with host
+streams redirected by the runner. It reads output on a separate thread to prevent pipe
 deadlocks. A small test-only DLL starts the console with virtual terminal
 processing disabled and code page 437. The assertions verify that:
 
@@ -126,6 +135,7 @@ integration test as passed; running the POSIX tests does not test Windows.
 Microsoft API references:
 
 - <https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session>
+- <https://github.com/microsoft/Terminal/blob/main/src/cascadia/TerminalConnection/ConptyConnection.cpp>
 - <https://learn.microsoft.com/en-us/windows/console/setconsolemode>
 - <https://learn.microsoft.com/en-us/windows/console/console-code-pages>
 - <https://learn.microsoft.com/en-us/windows/console/console-screen-buffer-info-str>

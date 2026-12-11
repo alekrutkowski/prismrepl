@@ -99,6 +99,14 @@ namespace PrismRepl.Tests {
                     console, new IntPtr(IntPtr.Size), IntPtr.Zero, IntPtr.Zero));
                 StartupInfoEx startup = new StartupInfoEx();
                 startup.StartupInfo.cb = Marshal.SizeOf(typeof(StartupInfoEx));
+                // Request fresh console standard handles, not the redirected
+                // CI host's stdin/stdout/stderr. Windows Terminal uses the
+                // same STARTF_USESTDHANDLES flag with zero-valued handles.
+                // https://github.com/microsoft/terminal/blob/main/src/cascadia/TerminalConnection/ConptyConnection.cpp
+                startup.StartupInfo.dwFlags = 0x00000100; // STARTF_USESTDHANDLES
+                startup.StartupInfo.hStdInput = IntPtr.Zero;
+                startup.StartupInfo.hStdOutput = IntPtr.Zero;
+                startup.StartupInfo.hStdError = IntPtr.Zero;
                 startup.lpAttributeList = attributes;
                 // Drain output on a dedicated thread to avoid ConPTY pipe deadlocks.
                 reader = new Thread(ReadOutput);

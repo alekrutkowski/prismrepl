@@ -1,3 +1,57 @@
+# Validation of prismrepl 0.7.0.9019
+
+GitHub Actions run 48765866853 (attempt 1, 0.7.0.9018, 11 December 2026):
+11/12 package checks reported `Status: OK`. All four Ubuntu configurations
+passed 15/15 terminal probes, and both optional-reader checks passed. The
+macOS ARM64 configuration passed 14/15 terminal probes. The Intel macOS
+runner failed in setup-r before package installation, in its silent Homebrew
+installation of qpdf, pkgconfig, checkbashisms and ghostscript. All four Windows
+configurations passed package checks but both native terminal probes stopped
+at the initial R prompt: the ordinary `>` was printed to the workflow log
+and not captured in the ConPTY snapshot. The R 4.5.0 Windows probe compiled
+its DLL against R 4.6.2 headers, confirming mixed R installations.
+
+Targeted changes:
+
+- The test-only ConPTY host explicitly requests fresh standard console handles
+  with STARTF_USESTDHANDLES and zero handles, following Microsoft Windows
+  Terminal's ConptyConnection::_LaunchAttachedClient implementation. A new
+  independent cmd.exe round-trip transport probe checks the actual pipes
+  before attempting R. The Windows-only Rterm invocation no longer passes
+  the unsupported POSIX `--interactive` option. Failure diagnostics include
+  process state and captured output length. Prompt tests allow ConPTY to
+  omit the trailing blank after the prompt marker.
+- Both workflows and Windows R probes resolve executables from the selected
+  Rscript's R.home("bin") (with installation-local fallbacks), rather than
+  independently resolving R.exe and Rterm.exe on PATH. The console-probe DLL
+  is compiled with that installation's R.exe. All three Windows probes run
+  independently; any failure fails the job.
+- The macOS shell probe had already emitted SHELL_PTY_DONE and passed exact
+  terminal restoration. Python 3.15's timed Popen.wait kqueue path timed out;
+  subsequent killpg raised EPERM. The probe now polls the child and drains
+  output until exit, checks exit status, and reaps before attempting signals.
+  A disappearing process group is accepted only if the child has exited.
+  No terminal-state or exit-status assertion is removed.
+- Both workflows explicitly prepare setup-r's macOS utilities with visible
+  Homebrew output, up to three attempts, and a 20-minute step timeout. Homebrew
+  auto-update and installation cleanup are disabled during setup to avoid
+  unnecessary runner-wide work. This mitigates the external setup failure;
+  the logs do not identify which formula or operation failed, and successful
+  installation still must be verified on Intel macOS. No platform is dropped.
+
+Local validation: 48 Python tests passed (7 documentation, 12 source archive,
+11 release manifest and 18 terminal harness tests). The terminal harness tests
+include actual child exits, nonzero exit status, timeout and process-group
+cleanup, plus static checks of Windows startup and workflow wiring. The native
+key/mouse parser, real Linux PTY restoration, Python syntax, shell syntax and
+workflow YAML parsing passed. All 56 production R and C source files match
+0.7.0.9018 byte for byte. Runtime performance and dependencies are unchanged.
+Hosted Windows ConPTY, PowerShell and macOS results remain
+unverified for this revision. The source archive is a convenience archive;
+run genuine R CMD build before using it for a CRAN check.
+
+---
+
 # Validation of prismrepl 0.7.0.9018
 
 GitHub Actions run 48758622638 (attempt 1, 0.7.0.9017, 11 December 2026)

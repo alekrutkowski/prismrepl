@@ -8,6 +8,7 @@ import contextlib
 import io
 import os
 import subprocess
+import sys
 import tempfile
 from unittest import mock
 import runpy
@@ -18,7 +19,8 @@ import codecs
 from pathlib import Path
 import unicodedata
 import unittest
-from pty_support import fullscreen_editor_ready, isolated_clipboard, matches_repl_prompt
+from pty_support import (fullscreen_editor_ready, isolated_clipboard, matches_repl_prompt,
+                         wait_process_exit, terminate_process_group)
 
 
 TOOLS = Path(__file__).resolve().parent
@@ -222,22 +224,81 @@ class PromptReadinessTests(unittest.TestCase):
                                     check=True, stdout=subprocess.PIPE)
             self.assertEqual(result.stdout, value)
 
-    def test_windows_workflows_use_explicit_r_executable(self):
+    def test_windows_workflows_use_one_r_installation(self):
         for name in ("check.yaml", "release.yaml"):
             text = (TOOLS.parent / ".github/workflows" / name).read_text(encoding="utf-8")
-            # Both Windows installation steps must resolve an application, not
-            # PowerShell's built-in case-insensitive alias R -> Invoke-History.
-            self.assertIn("Get-Command R.exe -CommandType Application -TotalCount 1 -ErrorAction Stop", text)
-            self.assertIn("& $rExecutable CMD INSTALL .", text)
+            self.assertIn(". ./tools/windows-r-tools.ps1", text)
+            self.assertIn("& $rTools.R CMD INSTALL .", text)
+            self.assertIn("& $rTools.Rscript tools/test-appearance-independence.R", text)
+            self.assertIn("& $rTools.Rscript tools/test-cran-worker.R", text)
+            self.assertIn("& $probe -Rterm $rTools.Rterm", text)
+            self.assertIn("windows-conpty-transport.ps1", text)
             for block in text.split("\n      - "):
                 if "shell: pwsh" in block:
                     self.assertNotIn("\n          R CMD INSTALL", block)
             self.assertIn("$failedProbes += $probe", text)
             self.assertIn("if ($failedProbes.Count -gt 0) { throw", text)
+        helper = (TOOLS / "windows-r-tools.ps1").read_text(encoding="utf-8")
+        self.assertIn("Get-Command Rscript.exe -CommandType Application -TotalCount 1", helper)
+        self.assertIn("windows-r-bin.R", helper)
+        self.assertIn('R.home("bin")', (TOOLS / "windows-r-bin.R").read_text(encoding="utf-8"))
         for name in ("windows-console-smoke.ps1", "windows-launch-smoke.ps1"):
             text = (TOOLS / name).read_text(encoding="utf-8")
-            for match in re.findall(r"Get-Command R(?:script|term)?\.exe[^\n)]*", text):
-                self.assertIn("-CommandType Application -TotalCount 1", match)
+            self.assertIn("Get-PrismRTools $Rterm", text)
+            self.assertNotIn("Get-Command Rterm.exe", text)
+            self.assertNotIn("--interactive", text)
+
+    def test_conpty_startup_requests_fresh_standard_handles(self):
+        text = (TOOLS / "native/ConptyHost.cs").read_text(encoding="utf-8")
+        self.assertIn("startup.StartupInfo.dwFlags = 0x00000100", text)
+        for name in ("hStdInput", "hStdOutput", "hStdError"):
+            self.assertIn(f"startup.StartupInfo.{name} = IntPtr.Zero;", text)
+        self.assertIn("0x00080000", text)  # EXTENDED_STARTUPINFO_PRESENT
+        self.assertIn("IntPtr.Zero, IntPtr.Zero, false,", text)  # no handle inheritance
+
+    def test_process_exit_poll_does_not_depend_on_timed_wait(self):
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(.05)"],
+                                 start_new_session=True)
+        with mock.patch.object(child, "wait", side_effect=AssertionError("timed wait called")):
+            self.assertEqual(wait_process_exit(child, 3), 0)
+        self.assertEqual(child.returncode, 0)
+
+    def test_process_exit_poll_preserves_exit_code_and_timeout(self):
+        child = subprocess.Popen([sys.executable, "-c", "import sys; sys.exit(7)"],
+                                 start_new_session=True)
+        self.assertEqual(wait_process_exit(child, 3), 7)
+        child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"],
+                                 start_new_session=True)
+        try:
+            with self.assertRaises(subprocess.TimeoutExpired):
+                wait_process_exit(child, .01)
+        finally:
+            terminate_process_group(child)
+        self.assertIsNotNone(child.returncode)
+
+    def test_process_group_disappearance_is_not_a_secondary_failure(self):
+        child = mock.Mock()
+        child.poll.side_effect = [None, None, 0]
+        with mock.patch("os.killpg", side_effect=PermissionError("group disappeared")):
+            terminate_process_group(child)
+        child = mock.Mock()
+        child.poll.return_value = None
+        child.args = ["R"]
+        with mock.patch("os.killpg", side_effect=PermissionError("live group")), \
+             mock.patch("pty_support.wait_process_exit", side_effect=subprocess.TimeoutExpired(child.args, .5)):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                terminate_process_group(child)
+
+    def test_macos_utilities_preflight_retains_setup_r(self):
+        for name in ("check.yaml", "release.yaml"):
+            text = (TOOLS.parent / ".github/workflows" / name).read_text(encoding="utf-8")
+            self.assertLess(text.index("run: bash tools/prepare-macos-utils.sh"),
+                            text.index("uses: r-lib/actions/setup-r@v2"))
+            self.assertIn("HOMEBREW_NO_AUTO_UPDATE: '1'", text)
+            self.assertIn("timeout-minutes: 20", text)
+        helper = (TOOLS / "prepare-macos-utils.sh").read_text(encoding="utf-8")
+        self.assertIn("brew install qpdf pkgconfig checkbashisms ghostscript", helper)
+        self.assertIn("exit 1", helper)
 
 
 if __name__ == "__main__":

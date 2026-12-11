@@ -34,12 +34,14 @@ function Wait-PrismText([string] $marker, [int] $After = 0) {
         $snapshot = $session.Snapshot()
         $plain = Get-PrismPlainText $snapshot.Substring([Math]::Min($After, $snapshot.Length))
         if ($plain.Contains($marker)) { return }
+        if ($marker.EndsWith('> ') -and $plain.Contains($marker.TrimEnd())) { return }
         if ($session.HasExited) { break }
         Start-Sleep -Milliseconds 50
     }
     $plain = Get-PrismPlainText $session.Snapshot()
     $tail = $plain.Substring([Math]::Max(0, $plain.Length - 10000))
-    throw "Missing console output '$marker'.`n$tail"
+    $state = if ($session.HasExited) { "exited with code $($session.ExitCode)" } else { 'still running' }
+    throw "Missing console output '$marker' (Rterm $state, captured $($session.Snapshot().Length) characters).`n$tail"
 }
 
 function Send-PrismExpression([string] $code) {
@@ -79,19 +81,11 @@ function Wait-PrismCursorColor([string] $color, [int] $after = 0) {
 
 try {
     New-Item -ItemType Directory -Path $temporary | Out-Null
-    if (-not $Rterm) {
-        $command = Get-Command Rterm.exe -CommandType Application -TotalCount 1 -ErrorAction SilentlyContinue
-        if ($command) { $Rterm = $command.Source }
-        else {
-            $rscript = (Get-Command Rscript.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
-            $Rterm = (& $rscript --vanilla -e 'cat(file.path(R.home("bin"), "Rterm.exe"))').Trim()
-        }
-    }
-    $Rterm = (Resolve-Path -LiteralPath $Rterm).Path
-    $rExecutable = Join-Path (Split-Path -Parent $Rterm) 'R.exe'
-    if (-not (Test-Path -LiteralPath $rExecutable)) {
-        $rExecutable = (Get-Command R.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
-    }
+    . (Join-Path $PSScriptRoot 'windows-r-tools.ps1')
+    $rTools = Get-PrismRTools $Rterm
+    $Rterm = $rTools.Rterm
+    $rExecutable = $rTools.R
+    Write-Host "Console probe Rterm: $Rterm"
     # The probe deliberately starts from VT disabled and an OEM output page.
     # This makes the output-mode lifetime regression observable in CI.
     Copy-Item (Join-Path $nativeRoot 'windows-console-probe.c') $temporary
@@ -109,8 +103,8 @@ try {
     [Environment]::SetEnvironmentVariable('PRISM_CONSOLE_PROBE',
         (Join-Path $temporary 'prismprobe.dll'), 'Process')
     $session = [PrismRepl.Tests.ConptyHost]::new($Rterm,
-        '--vanilla --quiet --interactive', $packageRoot, 110, 34)
-    Wait-PrismText '> '
+        '--vanilla --quiet', $packageRoot, 110, 34)
+    Wait-PrismText '>'
     $bootstrap = (Join-Path $nativeRoot 'windows-console-session.R').Replace('\', '/')
     $quoted = ConvertTo-Json -InputObject $bootstrap -Compress
     $session.Send('source(' + $quoted + ");`r")
