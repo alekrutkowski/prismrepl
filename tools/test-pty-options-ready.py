@@ -4,6 +4,11 @@ This standard-library test loads only the pure VT model and wait_prompt
 function. It never starts R or opens a terminal.
 """
 import ast
+import contextlib
+import io
+import runpy
+import termios
+from types import SimpleNamespace
 import codecs
 from pathlib import Path
 import unicodedata
@@ -15,7 +20,7 @@ TOOLS = Path(__file__).resolve().parent
 
 
 def load_definition(path, name, namespace):
-    node = next(node for node in ast.parse(path.read_text(encoding="utf-8")).body
+    node = next(node for node in ast.walk(ast.parse(path.read_text(encoding="utf-8")))
                 if isinstance(node, (ast.ClassDef, ast.FunctionDef)) and node.name == name)
     exec(compile(ast.Module(body=[node], type_ignores=[]), str(path), "exec"), namespace)
     return namespace[name]
@@ -84,6 +89,74 @@ class PromptReadinessTests(unittest.TestCase):
         ]), [False, False, True])
         with self.assertRaisesRegex(AssertionError, "editable prompt"):
             self.observed_readiness([frame("[12] r>", b"\x1b[?2004h\x1b[?2004l")])
+
+
+    def test_shell_and_context_help_wait_for_numbered_prompt(self):
+        # Execute the real nested readiness functions with a simulated tty.
+        for file, function, layout in (
+            ("pty-shell.py", "editor_ready", "fullscreen"),
+            ("pty-shell.py", "editor_ready", "inline"),
+            ("pty-shell.py", "editor_ready", "basic"),
+            ("pty-context-help.py", "ready_editor", "fullscreen"),
+            ("pty-context-help.py", "ready_editor", "inline"),
+        ):
+            with self.subTest(file=file, layout=layout):
+                model, raw, results = Screen(6, 100), bytearray(), []
+                frames = [frame("r>", b"\x1b[?2004h"),
+                          frame("[6] r> unfinished"), frame("[6] r>")]
+                if layout != "basic":
+                    frames.insert(2, frame("[6] r>", b"\x1b[?2004l"))
+                    frames[-1] = frame("[6] r>", b"\x1b[?2004h")
+
+                def wait_until(check, description):
+                    for chunk in frames:
+                        raw.extend(chunk)
+                        model.feed(chunk)
+                        results.append(check())
+                        if results[-1]:
+                            return
+                    raise AssertionError(description)
+
+                fake_termios = SimpleNamespace(ICANON=termios.ICANON, ECHO=termios.ECHO,
+                                               tcgetattr=lambda _: [0, 0, 0, 0])
+                load_definition(TOOLS / file, function, {
+                    "model": model, "raw": raw, "wait_until": wait_until,
+                    "matches_repl_prompt": matches_repl_prompt, "layout": layout,
+                    "termios": fake_termios, "slave": 0,
+                })()
+                self.assertEqual(results, [False] * (len(frames) - 1) + [True])
+
+    def test_prefix_switch_can_be_checked_after_welcome_scrolled_away(self):
+        model = Screen(6, 100)
+        status_prefix = load_definition(TOOLS / "pty-command-prefix.py", "status_prefix", {"model": model})
+        for prefix, other in (("/", ":"), (":", "/"), ("/", ":")):
+            model.feed(frame("[6] r>") + b"\x1b[5;1H Ready  |  local R process  |  " +
+                       prefix.encode() + b"status configures session information")
+            self.assertTrue(status_prefix(prefix))
+            self.assertFalse(status_prefix(other))
+            self.assertNotIn("help commands", model.text())
+
+    def test_probe_runner_does_not_stop_after_first_failure(self):
+        run_probes = runpy.run_path(str(TOOLS / "run-terminal-probes.py"))["run_probes"]
+        calls = []
+        def run(args):
+            calls.append(args[-1])
+            return SimpleNamespace(returncode=1 if args[-1] == "first.py" else 0)
+        output = io.StringIO()
+        with contextlib.redirect_stdout(output):
+            self.assertEqual(run_probes(["first.py", "second.py"], run), 1)
+            self.assertEqual(run_probes(["second.py"], run), 0)
+        self.assertEqual(calls, ["first.py", "second.py", "second.py"])
+        self.assertIn("FAIL: first.py (exit 1)", output.getvalue())
+
+    def test_windows_workflows_use_explicit_r_executable(self):
+        for name in ("check.yaml", "release.yaml"):
+            text = (TOOLS.parent / ".github/workflows" / name).read_text(encoding="utf-8")
+            # Both Windows installation steps must resolve an application, not
+            # PowerShell's built-in case-insensitive alias R -> Invoke-History.
+            self.assertIn("Get-Command R.exe -CommandType Application -ErrorAction Stop", text)
+            self.assertIn("& $rExecutable CMD INSTALL .", text)
+            self.assertNotRegex(text, r"shell: pwsh\n(?:[ ]{8,}[^\n]*\n)*?[ ]+R CMD INSTALL")
 
 
 if __name__ == "__main__":

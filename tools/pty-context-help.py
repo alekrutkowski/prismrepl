@@ -21,7 +21,7 @@ import termios
 import time
 import unicodedata
 
-from pty_support import terminal_snapshot
+from pty_support import matches_repl_prompt, terminal_snapshot
 
 
 source = Path(__file__).with_name("pty-fullscreen.py")
@@ -85,7 +85,7 @@ def exercise(mode):
             flags = termios.tcgetattr(slave)[3]
             current = "".join(model.cells[model.row]).strip()
             return (opened >= after and opened > closed and model.cursor_visible and
-                    not flags & (termios.ICANON | termios.ECHO) and current == "r>")
+                    not flags & (termios.ICANON | termios.ECHO) and matches_repl_prompt(current))
         wait_until(ready, "a fresh native input prompt")
 
     def expression(text):
@@ -137,7 +137,7 @@ def exercise(mode):
         send("\x1b[200~f(\x1b[201~")
         wait_for("f([x])")
         send("\x1a")
-        wait_until(lambda: "".join(model.cells[model.row]).strip() == "r>" and
+        wait_until(lambda: matches_repl_prompt("".join(model.cells[model.row])) and
                    "f([x])" not in model.text(), "undo removes draft and signature")
         send("\x19")
         wait_for("f([x])")

@@ -177,7 +177,8 @@ def exercise(directory, layout):
         send(bootstrap + "\n")
         ready_editor()
         if layout == "fullscreen":
-            for hint in ("/help", "/objects", "/packages", "/files"):
+            for hint in ("/help commands  /keys shortcuts  /quit return to R",
+                         "/objects", "/packages", "/files"):
                 wait_for(hint)
         # Bare /im must work as the very first submission, without a desktop
         # clipboard read. Use real text files with non-syntactic basenames.
@@ -199,17 +200,22 @@ def exercise(directory, layout):
         verify('stopifnot(identical(`2026 first data.txt`,"first"),'
                'identical(`second-file.txt`,"second"))', "FIRST_IMPORT")
         if layout == "fullscreen":
-            # The retained welcome hint must change immediately in both
-            # directions, before enough output accumulates to scroll it away.
-            slash_hint = "/help commands  /keys shortcuts  /quit return to R"
-            colon_hint = ":help commands  :keys shortcuts  :quit return to R"
-            wait_for(slash_hint)
+            # The welcome hint is already checked at startup. Import output
+            # can scroll it out of view, especially with long temporary paths.
+            # Check the persistent status row instead, not transcript history.
+            def status_prefix(prefix):
+                return any(line.strip().startswith(
+                    "Ready  |  local R process  |  " + prefix +
+                    "status configures session information")
+                    for line in model.text().splitlines())
+
+            wait_until(lambda: status_prefix("/"), "slash status hint")
             submit("/prefix colon")
-            wait_for(colon_hint)
-            assert slash_hint not in model.text(), model.text()
+            wait_until(lambda: status_prefix(":"), "colon status hint")
+            assert not status_prefix("/"), model.text()
             submit(":prefix /")
-            wait_for(slash_hint)
-            assert colon_hint not in model.text(), model.text()
+            wait_until(lambda: status_prefix("/"), "restored slash status hint")
+            assert not status_prefix(":"), model.text()
 
         submit("/zx first  value")
         wait_for("PREFIX_VALUE=<first  value>")

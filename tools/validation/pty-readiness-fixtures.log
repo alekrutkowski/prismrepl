@@ -2,9 +2,13 @@ test_closed_input_and_incomplete_reopen_never_count_as_ready (__main__.PromptRea
 test_numbered_prompt_rejects_missing_number_and_unrelated_text (__main__.PromptReadinessTests.test_numbered_prompt_rejects_missing_number_and_unrelated_text) ... ok
 test_parent_repaint_does_not_mean_the_selected_command_finished (__main__.PromptReadinessTests.test_parent_repaint_does_not_mean_the_selected_command_finished) ... ok
 test_pending_text_does_not_count_as_an_empty_prompt (__main__.PromptReadinessTests.test_pending_text_does_not_count_as_an_empty_prompt) ... ok
+test_prefix_switch_can_be_checked_after_welcome_scrolled_away (__main__.PromptReadinessTests.test_prefix_switch_can_be_checked_after_welcome_scrolled_away) ... ok
+test_probe_runner_does_not_stop_after_first_failure (__main__.PromptReadinessTests.test_probe_runner_does_not_stop_after_first_failure) ... ok
+test_shell_and_context_help_wait_for_numbered_prompt (__main__.PromptReadinessTests.test_shell_and_context_help_wait_for_numbered_prompt) ... ok
 test_staged_prompt_must_match_the_complete_expected_text (__main__.PromptReadinessTests.test_staged_prompt_must_match_the_complete_expected_text) ... ok
+test_windows_workflows_use_explicit_r_executable (__main__.PromptReadinessTests.test_windows_workflows_use_explicit_r_executable) ... ok
 
 ----------------------------------------------------------------------
-Ran 5 tests in 0.008s
+Ran 9 tests in 0.096s
 
 OK

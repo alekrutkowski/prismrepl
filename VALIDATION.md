@@ -1,3 +1,43 @@
+# Validation of prismrepl 0.7.0.9017
+
+The supplied GitHub Actions run 48331320112 (attempt 1, 0.7.0.9016)
+contains twelve successful package checks and twelve successful exact-source
+archive validations. The four Windows standard jobs stop at `R CMD INSTALL .`
+in PowerShell, where `R` resolves to the `Invoke-History` alias. All four Ubuntu
+standard jobs stop at `pty-shell.py` waiting for an unnumbered `r>` prompt.
+Both macOS jobs stop at `pty-command-prefix.py`: the welcome hint has scrolled
+out of view after the first-command import, but the live status row already
+shows the correct prefix. The later context-help probe has the same outdated
+prompt equality check as the shell probe. These are previous hosted results.
+
+Corrections:
+
+- Both workflows resolve `R.exe` explicitly in PowerShell, retaining the
+  installation exit-code check. POSIX installation is unchanged.
+- The shell and context-help probes use the existing numbered-prompt matcher.
+  Native terminal-mode checks, fresh input checks, and evaluation assertions
+  are retained. The prefix probe checks the welcome message on startup,
+  still runs `/im` as the first command, and then checks the persistent status
+  hint in both directions. The original transcript hint is not required to
+  remain visible after imports.
+- Both workflows run all independent POSIX terminal probes and report their
+  individual exit codes even if an earlier probe fails. Any failed probe
+  still fails the job. Windows probes and all package and archive gates remain
+  enabled. The original platform matrices are unchanged.
+- Four additional offline fixtures exercise the actual numbered prompt
+  predicates, prefix status frames, aggregate probe failures and explicit
+  PowerShell executable lookup. No production R or C code was changed.
+
+Locally completed: 39 Python tests (7 documentation, 12 archive, 11 release
+manifest and 9 terminal-readiness fixtures), native parser checks, workflow
+YAML validation and archive integrity. Hosted terminal runs have not been
+executed for this revision. Later Windows/Ubuntu/macOS integration assertions
+were not reached in the supplied logs and may reveal additional issues.
+The convenience source archive still needs a genuine R CMD build before a
+CRAN check; no build metadata is fabricated.
+
+---
+
 # Validation of prismrepl 0.7.0.9016
 
 The supplied GitHub Actions run 48324088196 (attempt 1, 0.7.0.9015)

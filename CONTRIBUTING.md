@@ -16,13 +16,13 @@ Update the [acknowledgments](docs/development.md#licence-author-and-acknowledgme
 when adding dependencies. The offline documentation guard runs in CI.
 
 Run `testthat::test_local()` while developing. For the final package check,
-build the source archive and check that exact file. For version 0.7.0.9016, run
+build the source archive and check that exact file. For version 0.7.0.9017, run
 these commands from the parent of a checkout named `prismrepl`:
 
 ```sh
 R CMD build prismrepl
-python3 prismrepl/tools/check-source-archive.py prismrepl_0.7.0.9016.tar.gz --description prismrepl/DESCRIPTION
-R CMD check --as-cran prismrepl_0.7.0.9016.tar.gz
+python3 prismrepl/tools/check-source-archive.py prismrepl_0.7.0.9017.tar.gz --description prismrepl/DESCRIPTION
+R CMD check --as-cran prismrepl_0.7.0.9017.tar.gz
 ```
 
 Use the checkout's actual directory name and the version in `DESCRIPTION`.

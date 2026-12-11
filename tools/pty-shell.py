@@ -23,7 +23,7 @@ import termios
 import time
 import unicodedata
 
-from pty_support import terminal_snapshot
+from pty_support import matches_repl_prompt, terminal_snapshot
 
 
 source = Path(__file__).with_name("pty-fullscreen.py")
@@ -103,12 +103,12 @@ def exercise(layout):
         def ready():
             current = "".join(model.cells[model.row]).strip()
             if layout == "basic":
-                return current == "r>" and len(raw) > after
+                return matches_repl_prompt(current) and len(raw) > after
             opened = raw.rfind(b"\x1b[?2004h")
             closed = raw.rfind(b"\x1b[?2004l")
             flags = termios.tcgetattr(slave)[3]
             return (opened >= after and opened > closed and model.cursor_visible and
-                    not flags & (termios.ICANON | termios.ECHO) and current == "r>")
+                    not flags & (termios.ICANON | termios.ECHO) and matches_repl_prompt(current))
         wait_until(ready, "a fresh console input prompt")
 
     def submit(text):

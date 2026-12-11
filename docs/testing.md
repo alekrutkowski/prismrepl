@@ -8,7 +8,7 @@ Run in the extracted repository directory's parent (adjust the folder name as ne
 
 ```sh
 R CMD build prismrepl-main
-R CMD check --as-cran --no-manual prismrepl_0.7.0.9016.tar.gz
+R CMD check --as-cran --no-manual prismrepl_0.7.0.9017.tar.gz
 ```
 
 Remove `--no-manual` once LaTeX is working to check the complete PDF manual.
@@ -57,6 +57,24 @@ Run the full suite afterwards. For array-specific checks, use
 use `key = "tab", modifiers = "shift"`; `backtab` is the viewer action.
 Previous failures and fixes are retained in [VALIDATION.md](../VALIDATION.md).
 
+## Terminal integration failures in CI
+
+Numbered prompts have the form `[N] r>`. Terminal probes must use the shared
+`matches_repl_prompt()` helper when waiting for an empty or staged editor,
+while retaining checks for native input mode and a fresh redraw. The welcome
+message is transcript content and may scroll away; the prefix probe checks
+it on startup and tests the persistent status hint after changing the prefix.
+
+Windows workflow installation steps resolve `R.exe` as an application because
+PowerShell's case-insensitive `r` alias invokes command history. POSIX workflows
+run independent terminal probes through `tools/run-terminal-probes.py`, which
+reports every failed probe and returns a nonzero exit status if any failed.
+Installation and prerequisite checks still fail immediately on error.
+
+Run the offline readiness fixtures with `python3 tools/test-pty-options-ready.py`
+on POSIX. They exercise the actual readiness predicates with simulated terminal
+frames, including closed input, numbered prompts and incomplete drafts.
+
 ## Test coverage of the 0.7 features
 
 | Area                      | Automated checks                                                                                                                                                                                                                          |
@@ -104,7 +122,7 @@ benchmark script for both. In Bash, with the working directory at the repository
 ```sh
 mkdir -p "$HOME/prism-benchmark/baseline" "$HOME/prism-benchmark/candidate"
 R CMD INSTALL -l "$HOME/prism-benchmark/baseline" /path/to/prismrepl_0.6.10.tar.gz
-R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9016.tar.gz
+R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9017.tar.gz
 R_LIBS="$HOME/prism-benchmark/baseline" Rscript --vanilla tools/benchmark-enhancements.R baseline.tsv
 R_LIBS="$HOME/prism-benchmark/candidate" Rscript --vanilla tools/benchmark-enhancements.R candidate.tsv
 Rscript --vanilla tools/compare-enhancements.R baseline.tsv candidate.tsv
