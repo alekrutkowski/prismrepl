@@ -40,7 +40,7 @@
   stopifnot("captured output must be character or NULL" = is.null(output) || is.character(output),
     "output limit must be a positive whole number" = is.numeric(limit) && length(limit) == 1L &&
       is.finite(limit) && limit >= 1 && limit == trunc(limit))
-  text <- paste(output, collapse = "\n")
+  text <- iconv(paste(output, collapse = "\n"), from = "", to = "UTF-8", sub = "byte")
   size <- nchar(text)
   out <- if (!nzchar(text)) "<empty>" else if (size > limit)
     paste0("<truncated; last ", limit, " characters>\n", substring(text, size - limit + 1L)) else text
@@ -188,6 +188,8 @@ prism_check_context <- function(r, directory, profile = NULL, timeout = 30,
   script <- file.path(staging, "probe.R")
   request_path <- file.path(staging, "request.rds")
   result_path <- file.path(staging, "result.rds")
+  stdout_path <- file.path(staging, "stdout.txt")
+  stderr_path <- file.path(staging, "stderr.txt")
   expected <- if (is.null(profile)) NULL else if (nzchar(profile))
     .prism_check_path(profile) else ""
   request <- list(r = r, expected_profile = expected, result = result_path)
@@ -200,9 +202,16 @@ prism_check_context <- function(r, directory, profile = NULL, timeout = 30,
   invisible(Sys.chmod(c(script, request_path), "0600"))
   environment <- c("current", R_DEFAULT_PACKAGES = "", LC_COLLATE = "C",
     if (!is.null(expected)) c(R_CHECK_ENVIRON = expected))
+  # R.exe on Windows launches Rterm.exe. With pipes, processx kills the
+  # launcher on timeout, then waits for descendant-held output pipes before
+  # its deferred kill_tree() can run. Private files avoid that EOF wait and
+  # let tree cleanup finish before captured output or results are inspected.
   result <- processx::run(r, c("--no-restore", "--no-save", "--no-echo",
     paste0("--file=", script), "--args", request_path), env = environment,
-    wd = workdir, timeout = timeout, error_on_status = FALSE, cleanup_tree = TRUE)
+    wd = workdir, timeout = timeout, error_on_status = FALSE, cleanup_tree = TRUE,
+    stdout = stdout_path, stderr = stderr_path)
+  result$stdout <- readLines(stdout_path, warn = FALSE, skipNul = TRUE)
+  result$stderr <- readLines(stderr_path, warn = FALSE, skipNul = TRUE)
   out <- .prism_check_result(result, result_path, timeout)
   stopifnot("probe must return complete runtime and configuration metadata" = is.list(out) &&
     identical(out$r, r) && identical(out$working_directory, workdir) &&

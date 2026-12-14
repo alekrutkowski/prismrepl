@@ -5,8 +5,13 @@ $ErrorActionPreference = 'Stop'
 $reader = [IO.StreamReader]::new([Console]::OpenStandardInput(), [Text.Encoding]::ASCII)
 $writer = [IO.StreamWriter]::new([Console]::OpenStandardOutput(), [Text.Encoding]::ASCII)
 $writer.AutoFlush = $true
+$targetOpened = $false
 try {
     Add-Type -Path (Join-Path $PSScriptRoot 'ConsoleInput.cs')
+    # Retain the target handle now, but attach only on its first input request.
+    # Keep that attachment through shell handoffs and subsequent native reads.
+    [PrismRepl.Tests.ConsoleInput]::OpenTarget($TargetProcessId)
+    $targetOpened = $true
     $writer.WriteLine('READY')
     while ($null -ne ($line = $reader.ReadLine())) {
         try {
@@ -33,4 +38,8 @@ try {
 } catch {
     $writer.WriteLine('ERROR ' + $_.Exception.Message.Replace("`r", ' ').Replace("`n", ' '))
     exit 1
-} finally { $reader.Dispose(); $writer.Dispose() }
+} finally {
+    try {
+        if ($targetOpened) { [PrismRepl.Tests.ConsoleInput]::CloseTarget() }
+    } finally { $reader.Dispose(); $writer.Dispose() }
+}

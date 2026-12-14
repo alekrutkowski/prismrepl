@@ -408,7 +408,15 @@ class PromptReadinessTests(unittest.TestCase):
         self.assertIn('Check(WriteConsoleInputW(input, batch', native)
         self.assertIn('records[i] = KeyRecord(0, text[i], 0)', native)
         self.assertIn('offset += (int)written', native)
-        self.assertIn('detach();', native.split('} finally {', 1)[1])
+        self.assertIn('return targetConsole.Invoke(operation);', native)
+        self.assertIn('try { detach(); }\n                finally { releaseTarget(); }', native)
+        self.assertIn('SetConsoleCtrlHandler(IntPtr.Zero, true)', native)
+        self.assertIn('::OpenTarget($TargetProcessId)', worker)
+        self.assertIn('::CloseTarget()', worker)
+        self.assertLess(worker.index('[Console]::OpenStandardInput()'), worker.index('::OpenTarget('))
+        self.assertLess(worker.index('::OpenTarget('), worker.index("$writer.WriteLine('READY')"))
+        finish = host.split('public void FinishOutput()', 1)[1].split('public void Dispose()', 1)[0]
+        self.assertLess(finish.index('StopNativeInput();'), finish.index('ClosePseudoConsole(console)'))
         self.assertIn('(mode & 7U) == 0 && (mode & 8U) != 0', native)
         self.assertIn('timer.ElapsedMilliseconds >= 10000', native)
 

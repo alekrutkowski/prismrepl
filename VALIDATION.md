@@ -1,3 +1,132 @@
+# Validation of prismrepl 0.7.0.9027
+
+## Evidence from the new run
+
+[Run 49303883161](https://github.com/alekrutkowski/prismrepl/actions/runs/49303883161)
+checked version 0.7.0.9026 at commit
+`7f167ecf61193122c6bc5783132398d1f06c637b` on 14 December 2026.
+Its job metadata records eight successes and four failures. All four failed
+jobs are Windows configurations. There are five failing steps: the new
+compiler-probe failure fixture fails in all four, and the R-devel x64 console
+smoke test also fails. This revision starts from that exact tested commit.
+
+The new failure fixture was introduced in 0.7.0.9026. Its failure stops the
+script before the existing persistent compiler-repair scenarios can run on
+Windows. The earlier Linux validation did not establish Windows correctness.
+
+| Check                          | Observed result | Scope                                      |
+| ------------------------------ | --------------- | ------------------------------------------ |
+| R CMD check                    | 12 / 12 pass    | Standard matrix and optional-reader jobs   |
+| Exact checked source archives  | 12 / 12 pass    | All archives contain 160 source files      |
+| POSIX terminal scripts         | 90 / 90 pass    | Six Linux/macOS jobs                       |
+| Windows console smoke          | 3 / 4 pass      | R-devel x64 fails at the shell-return key  |
+| Windows launcher scenarios     | 8 / 8 pass      | Both restore modes in four configurations |
+| Compiler/profile repair script | 6 / 10 pass     | New failure fixture blocks all Windows jobs |
+
+Both macOS jobs executed successfully. The explorer screen comparisons and
+all Windows launcher completion checks pass. Windows ARM64 completes its
+console smoke, including the completion test that previously failed.
+
+## Compiler-probe timeout correction
+
+The Windows failures occur approximately 63 to 71 seconds after the new tests
+begin. The original assertion helper hides the actual caught condition, so
+the failing fixture and missing diagnostic fragment cannot be read directly
+from those logs. The 60-second startup sleeper is implicated by timing and
+by the reproduced process-management defect below.
+
+The [R Windows launcher source](https://svn.r-project.org/R/tags/R-4-5-0/src/gnuwin32/front-ends/rcmdfn.c)
+starts Rterm through `system(cmd)`. In
+[processx 3.10.0](https://github.com/r-lib/processx/blob/v3.10.0/R/run.R),
+the timeout path kills the root process, drains remaining output pipes, and
+only then reaches deferred process-tree cleanup. A descendant can keep those
+pipes open after the launcher dies. The parent can therefore wait through
+the descendant's startup sleep and observe a result written after the deadline.
+
+An isolated Linux reproduction used a waiting launcher and a child in a
+separate process group to reproduce that handle ownership. With a two-second
+deadline and a five-second startup sleep, the original code returned after
+5.65 seconds with `Timed out: TRUE`, `Result file: present` and all eight
+compiler queries recorded. This used the same processx 3.10.0 as hosted CI.
+
+The parent now captures stdout and stderr in private files. It reads them
+after `processx::run()` returns through process-tree cleanup, avoiding the
+pipe EOF wait. The selected R executable, shared deadline, failed-status
+rejection and missing-result requirement remain intact. Query failures are
+not retried. Captured partial UTF-8 bytes are made printable before formatting.
+
+The corrected reproduction returned after 2.14 seconds, preserved the child's
+startup diagnostic, reported the result as missing and confirmed the started
+descendant was no longer running. No private probe staging directory remained.
+The failure helper now identifies its fixture and prints both missing
+expected fragments and the actual caught error. The startup-timeout test
+retains its missing-result assertion and checks elapsed time and a late-write
+canary; it is still run on every Windows configuration.
+
+## Windows input-helper lifetime correction
+
+The R-devel failure occurs at `windows-console-smoke.ps1:194`. The transcript
+contains the expected shell arguments, shell exit status zero and the real
+shell-return prompt. Before sending Enter, the dedicated input worker tries
+to attach again and receives Win32 16389 (`0x4005`). The target process is
+explicitly reported as still running. This identifies failure in the test
+transport at that stage; it does not establish a Windows kernel root cause.
+
+The worker now retains its target process handle from startup to shutdown,
+attaches lazily on its first input/readiness request, and keeps that one
+console association for subsequent requests. A shell transition no longer
+causes another attach/detach cycle. Each operation still checks the retained
+target, observes actual console mode, and writes each key record once.
+
+The existing bounded retry of Win32 error 1 applies only during initial
+attachment. Error 16389 remains a failure if initial attachment encounters it.
+The helper calls
+[SetConsoleCtrlHandler](https://learn.microsoft.com/en-us/windows/console/setconsolectrlhandler)
+after attaching to ignore Ctrl+C in that helper process. Its input and output
+control pipes were saved before attachment. The target's Ctrl+C handling is
+unchanged. Microsoft's
+[console lifetime documentation](https://learn.microsoft.com/en-us/windows/console/freeconsole)
+requires care with remaining attached clients; the existing host already
+stops and joins this helper before closing ConPTY and draining final output.
+Shutdown detaches and releases the retained target exactly once.
+
+## Local verification and remaining gate
+
+- Both complete R scripts, `test-fix-check-flags.R` and
+  `test-check-profile.R`, pass with R 4.5.0 and processx 3.10.0 on Linux.
+  They include real child startup exit 23, a default-CPPFLAGS failure with
+  exit status 19, missing/corrupt results, timeout enforcement, private-file
+  cleanup, original-profile byte preservation and compiler provenance guards.
+- The isolated descendant reproduction fails under 0.7.0.9026 and exhibits
+  bounded cleanup under this revision, with the started child's liveness
+  checked after return.
+- All 20 actual C# attachment/session tests pass under PowerShell 7.6.6.
+  They cover one attachment across repeated requests, a hypothetical second
+  attachment error 16389, target death, unsuccessful initial acquisition,
+  Ctrl+C setup failure, operation errors without replay and idempotent cleanup.
+- All ten final-output completion cases and 13 Windows screen-state cases pass.
+- All 31 terminal-harness safeguards pass, including the updated worker-lifetime
+  assertions. The modified worker parses successfully in PowerShell.
+- The full check-driver regression script passes with processx 3.10.0. The
+  persistent-repair/failure script also passes with processx 3.8.6, covering
+  the older supported dependency series.
+- All seven documentation checks pass. R CMD build creates the genuine source
+  tarball; the strict archive gate validates all 160 source files and the
+  installed guide. That exact tarball compiles and installs successfully, and
+  the installed package reports version 0.7.0.9027.
+
+These portable C# tests exercise the actual session logic with controlled
+native API results. They do not execute Win32 APIs. The live Windows console
+and launcher probes must still pass in the next hosted run, along with all
+four Windows compiler-repair gates. No green GitHub result for 0.7.0.9027 is
+claimed here.
+
+All 57 production files under `R/`, `src/` and `inst/launch/` are unchanged. This
+revision changes test/developer infrastructure, version metadata and its
+documentation. The workflow matrix and all live validation gates are retained.
+
+---
+
 # Validation of prismrepl 0.7.0.9026
 
 ## Evidence and limits

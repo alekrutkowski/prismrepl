@@ -8,11 +8,11 @@ Run in the extracted repository directory's parent (adjust the folder name as ne
 
 ```sh
 R CMD build prismrepl-main
-R CMD check --as-cran --no-manual prismrepl_0.7.0.9026.tar.gz
+R CMD check --as-cran --no-manual prismrepl_0.7.0.9027.tar.gz
 ```
 
 Remove `--no-manual` once LaTeX is working to check the complete PDF manual.
-The 0.7.0.9026 source download is built with `R CMD build` and includes its
+The 0.7.0.9027 source download is built with `R CMD build` and includes its
 R-generated `Packaged` metadata. Check that exact tarball before release or CRAN
 submission. Earlier convenience source-format downloads must first be rebuilt
 with R. The strict archive gate requires an actual R-built archive.
@@ -122,12 +122,18 @@ The fixture withholds the final output until drainage, and also checks real
 failure cases such as a missing marker, nonzero exit, timeout and drain error.
 Both Windows workflows run these cases before their live ConPTY probes.
 
-The native Windows input worker may retry `AttachConsole` only when it reports
-`ERROR_INVALID_FUNCTION` (Win32 error 1), before any key records are written.
-The retry is bounded and checks the target process; other errors, target exit
-and an exhausted deadline still fail. The input operation itself is not
-replayed. This accommodates an intermittent attachment failure also reported
-in [DisplayCAL's merged workaround](https://github.com/eoyilmaz/displaycal-py3/pull/994).
+The dedicated native Windows input worker retains its target process handle
+for the whole session. It attaches on the first input/readiness request and
+keeps that console association until worker shutdown. Each request still checks
+the target and its input mode; key records are written once. This avoids repeated
+console attachment during shell and full-screen transitions.
+
+Only initial attachment can retry `ERROR_INVALID_FUNCTION` (Win32 error 1),
+within the existing bounded window. Other errors, target exit and an exhausted
+deadline still fail. After attaching, the helper ignores its own
+<kbd>Ctrl</kbd>+<kbd>C</kbd> signals; the target's handling is unchanged. The host
+stops the worker before closing ConPTY and draining final output.
+
 Run the portable input-policy regression cases with:
 
 ```powershell
@@ -138,8 +144,13 @@ Compiler/profile probes use one total subprocess deadline for R startup and
 all eight compiler queries. Individual `R CMD config` calls no longer receive
 one tenth of that budget. A failure reports the query, child exit status,
 timeout flag, result-file state and bounded captured output. The outer
-`processx::run()` deadline and process-tree cleanup remain enabled. Run the
-profile and persistent-repair regressions with:
+`processx::run()` deadline and process-tree cleanup remain enabled. The parent
+captures stdout and stderr in private files, then reads them after process-tree
+cleanup. This prevents a Windows R launcher descendant from holding output
+pipes open after the launcher times out. Failure-test mismatches identify the
+fixture, missing diagnostic fragments and actual error. The timeout fixture
+also checks elapsed time and rejects a child that continues through its sleep.
+Run the profile and persistent-repair regressions with:
 
 ```sh
 Rscript --no-init-file --no-site-file tools/test-check-profile.R
@@ -193,7 +204,7 @@ benchmark script for both. In Bash, with the working directory at the repository
 ```sh
 mkdir -p "$HOME/prism-benchmark/baseline" "$HOME/prism-benchmark/candidate"
 R CMD INSTALL -l "$HOME/prism-benchmark/baseline" /path/to/prismrepl_0.6.10.tar.gz
-R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9026.tar.gz
+R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9027.tar.gz
 R_LIBS="$HOME/prism-benchmark/baseline" Rscript --vanilla tools/benchmark-enhancements.R baseline.tsv
 R_LIBS="$HOME/prism-benchmark/candidate" Rscript --vanilla tools/benchmark-enhancements.R candidate.tsv
 Rscript --vanilla tools/compare-enhancements.R baseline.tsv candidate.tsv

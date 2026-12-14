@@ -13,12 +13,16 @@ test_check_probe_failures <- function() {
   directory <- tempfile("prism-probe-failures-test-")
   stopifnot("private failure-test directory must exist" = dir.create(directory, mode = "0700"))
   on.exit(unlink(directory, recursive = TRUE), add = TRUE)
-  failed <- function(fun, details) {
+  failed <- function(fun, details, fixture = "probe diagnostics") {
     error <- tryCatch({ fun(); NULL }, error = identity)
-    stopifnot("a subprocess failure must be rejected with every diagnostic detail" =
-      inherits(error, "error") && all(vapply(details, function(detail)
-        grepl(detail, conditionMessage(error), fixed = TRUE), logical(1L))))
-    conditionMessage(error)
+    if (!inherits(error, "error")) stop("Fixture '", fixture,
+      "' must fail, but returned successfully.", call. = FALSE)
+    message <- conditionMessage(error)
+    missing <- details[!vapply(details, function(detail)
+      grepl(detail, message, fixed = TRUE), logical(1L))]
+    if (length(missing)) stop("Fixture '", fixture, "' is missing required diagnostics:\n",
+      paste(missing, collapse = "\n"), "\nActual error:\n", message, call. = FALSE)
+    message
   }
   path <- file.path(directory, "result.rds")
   process <- list(status = 0L, stdout = "worker stdout", stderr = "worker stderr", timeout = FALSE)
@@ -42,6 +46,11 @@ test_check_probe_failures <- function() {
       grepl("<truncated; last 16 characters>", bounded, fixed = TRUE) &&
       endsWith(bounded, paste0(strrep("x", 12), "TAIL")) && nchar(bounded) < 80,
     "empty captured streams must be explicit" = identical(.prism_check_output(character()), "<empty>"))
+  incomplete <- rawToChar(c(charToRaw("incomplete UTF-8: "), as.raw(195L)))
+  Encoding(incomplete) <- "UTF-8"
+  stopifnot("a timeout midway through a UTF-8 character must retain readable diagnostics" =
+    grepl("incomplete UTF-8:", .prism_check_output(incomplete), fixed = TRUE) &&
+      !is.na(nchar(.prism_check_output(incomplete))))
 
   query <- .prism_check_config
   environment(query) <- environment()
@@ -87,21 +96,27 @@ test_check_probe_failures <- function() {
   r <- file.path(R.home("bin"), if (.Platform$OS.type == "windows") "R.exe" else "R")
   failed(function() prism_check_context(r, directory, profile = "", workdir = directory),
     c("Exit status: 23", "Timed out: FALSE", "Result file: missing",
-      "PROBE_STDOUT_DIAGNOSTIC", "PROBE_STDERR_DIAGNOSTIC"))
+      "PROBE_STDOUT_DIAGNOSTIC", "PROBE_STDERR_DIAGNOSTIC"), fixture = "startup exit 23")
   writeLines(c("system2 <- function(command, args, ...) {",
     '  if (identical(args[[length(args)]], "CPPFLAGS") && "--no-user-files" %in% args)',
     '    structure("CHILD_CONFIG_FAILURE_DETAIL", status = 19L) else "-O2"',
     "}"), startup)
   message <- failed(function() prism_check_context(r, directory, profile = "", workdir = directory),
     c("Exit status: 1", "Result file: missing", "R CMD config CPPFLAGS (default)",
-      "exit status: 19", "CHILD_CONFIG_FAILURE_DETAIL"))
+      "exit status: 19", "CHILD_CONFIG_FAILURE_DETAIL"), fixture = "default CPPFLAGS failure")
   stopifnot("the worker must stop at the failed query without advancing or writing a result" =
     !grepl("R CMD config CPICFLAGS (default)", message, fixed = TRUE))
   # This checks the parent watchdog even when startup is slow; it does not
   # assume the child has reached a compiler query before the deadline.
-  writeLines("Sys.sleep(60)", startup)
+  late_startup <- file.path(directory, "startup-finished-after-timeout.txt")
+  writeLines(c("Sys.sleep(60)", sprintf("writeLines('late startup', %s)",
+    encodeString(late_startup, quote = '"'))), startup)
+  started <- proc.time()[["elapsed"]]
   failed(function() prism_check_context(r, directory, profile = "", timeout = 0.1, workdir = directory),
-    c("Timed out: TRUE", "Shared deadline: 0.1 seconds", "Result file: missing"))
+    c("Timed out: TRUE", "Shared deadline: 0.1 seconds", "Result file: missing"), fixture = "startup timeout")
+  stopifnot("a timed-out launcher's output handles must not keep the probe waiting for its descendant" =
+      proc.time()[["elapsed"]] - started < 30,
+    "the timed-out descendant must not finish its startup script" = !file.exists(late_startup))
   stopifnot("failed probes must remove their private staging directories" =
     !length(list.files(directory, pattern = "^profile-probe-")))
   cat("PASS: probe failures retain exit status, timeout, result-file state and captured output;\n",

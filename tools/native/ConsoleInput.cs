@@ -25,6 +25,8 @@ namespace PrismRepl.Tests {
         private static extern bool AttachConsole(uint pid);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool FreeConsole();
+        [DllImport("kernel32.dll", SetLastError = true)]
+        private static extern bool SetConsoleCtrlHandler(IntPtr handler, bool add);
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         private static extern IntPtr CreateFileW(string path, uint access, uint share,
             IntPtr security, uint creation, uint flags, IntPtr template);
@@ -95,72 +97,133 @@ namespace PrismRepl.Tests {
                     "could not inspect retained target handle") + ": " + error.Message);
             }
         }
-        // The delegates expose the actual retry boundary for deterministic tests.
-        // Only attachment is retried. The operation runs once, after attachment,
-        // and any input-write/readiness error propagates without resubmission.
-        internal static T WithAttachment<T>(uint pid, Func<AttachmentResult> attach,
+        // The delegates expose the actual acquisition boundary for deterministic
+        // tests. Only initial attachment is retried, never an input operation.
+        private static void AttachWithRetry(uint pid, Func<AttachmentResult> attach,
             Func<bool> isAlive, Func<long> milliseconds, Action<int> pause,
-            Action detach, Func<T> operation) {
+            Action detach) {
             const int limit = 1000;
             int attempts = 0;
             int code = 0;
             long start = milliseconds();
-            try {
-                while (true) {
-                    long elapsed = milliseconds() - start;
-                    if (!AttachmentAlive(pid, attempts, elapsed, isAlive))
+            while (true) {
+                long elapsed = milliseconds() - start;
+                if (!AttachmentAlive(pid, attempts, elapsed, isAlive))
+                    throw new InvalidOperationException(AttachmentDiagnostic(pid,
+                        attempts, code, "exited", milliseconds() - start,
+                        "target exited before attachment attempt"));
+                elapsed = milliseconds() - start;
+                // Bound retries after failure, not the first native call:
+                // scheduler delay before a successful call is not a failure.
+                if (attempts > 0 && elapsed >= limit)
+                    throw new TimeoutException(AttachmentDiagnostic(pid, attempts,
+                        code, "alive", elapsed, "attachment deadline expired"));
+                ++attempts;
+                AttachmentResult result = attach();
+                code = result.ErrorCode;
+                if (result.Attached) {
+                    if (!AttachmentAlive(pid, attempts, milliseconds() - start, isAlive))
                         throw new InvalidOperationException(AttachmentDiagnostic(pid,
                             attempts, code, "exited", milliseconds() - start,
-                            "target exited before attachment attempt"));
-                    elapsed = milliseconds() - start;
-                    // Bound retries after failure, not the first native call:
-                    // scheduler delay before a successful call is not a failure.
-                    if (attempts > 0 && elapsed >= limit)
-                        throw new TimeoutException(AttachmentDiagnostic(pid, attempts,
-                            code, "alive", elapsed, "attachment deadline expired"));
-                    ++attempts;
-                    AttachmentResult result = attach();
-                    code = result.ErrorCode;
-                    if (result.Attached) {
-                        if (!AttachmentAlive(pid, attempts, milliseconds() - start, isAlive))
-                            throw new InvalidOperationException(AttachmentDiagnostic(pid,
-                                attempts, code, "exited", milliseconds() - start,
-                                "target exited after successful attachment"));
-                        break;
-                    }
-                    // A failed call can leave a partial console association.
-                    // Clear it before either reporting the error or retrying.
-                    detach();
-                    bool alive = AttachmentAlive(pid, attempts, milliseconds() - start, isAlive);
-                    elapsed = milliseconds() - start;
-                    if (code != 1)
-                        throw new Win32Exception(code, AttachmentDiagnostic(pid, attempts,
-                            code, alive ? "alive" : "exited", elapsed,
-                            "non-retryable attachment error") + ": " + new Win32Exception(code).Message);
-                    if (!alive)
-                        throw new InvalidOperationException(AttachmentDiagnostic(pid,
-                            attempts, code, "exited", elapsed, "target exited after failed attachment"));
-                    if (elapsed >= limit)
-                        throw new TimeoutException(AttachmentDiagnostic(pid, attempts,
-                            code, "alive", elapsed, "attachment deadline expired"));
-                    pause((int)Math.Min(20L, limit - elapsed));
+                            "target exited after successful attachment"));
+                    break;
                 }
-                return operation();
-            } finally {
-                // Detach between requests so this worker cannot keep the
-                // pseudoconsole alive after the tested process exits.
+                // A failed call can leave a partial console association.
+                // Clear it before either reporting the error or retrying.
                 detach();
+                bool alive = AttachmentAlive(pid, attempts, milliseconds() - start, isAlive);
+                elapsed = milliseconds() - start;
+                if (code != 1)
+                    throw new Win32Exception(code, AttachmentDiagnostic(pid, attempts,
+                        code, alive ? "alive" : "exited", elapsed,
+                        "non-retryable attachment error") + ": " + new Win32Exception(code).Message);
+                if (!alive)
+                    throw new InvalidOperationException(AttachmentDiagnostic(pid,
+                        attempts, code, "exited", elapsed, "target exited after failed attachment"));
+                if (elapsed >= limit)
+                    throw new TimeoutException(AttachmentDiagnostic(pid, attempts,
+                        code, "alive", elapsed, "attachment deadline expired"));
+                pause((int)Math.Min(20L, limit - elapsed));
             }
         }
-        private static T WithTargetConsole<T>(uint pid, Func<T> operation) {
+        // The worker is single-threaded and owns one session. Acquire lazily:
+        // READY only reports that its control pipes are ready, while the host
+        // waits for the target's actual prompt before requesting input.
+        internal sealed class AttachmentSession : IDisposable {
+            internal readonly uint Pid;
+            private readonly Func<AttachmentResult> attach;
+            private readonly Func<bool> isAlive;
+            private readonly Func<long> milliseconds;
+            private readonly Action<int> pause;
+            private readonly Action detach;
+            private readonly Action ignoreControlC;
+            private readonly Action releaseTarget;
+            private bool attached;
+            private bool disposed;
+
+            internal AttachmentSession(uint pid, Func<AttachmentResult> attach,
+                Func<bool> isAlive, Func<long> milliseconds, Action<int> pause,
+                Action detach, Action ignoreControlC, Action releaseTarget) {
+                Pid = pid;
+                this.attach = attach;
+                this.isAlive = isAlive;
+                this.milliseconds = milliseconds;
+                this.pause = pause;
+                this.detach = detach;
+                this.ignoreControlC = ignoreControlC;
+                this.releaseTarget = releaseTarget;
+            }
+            internal void EnsureAlive() {
+                if (disposed) throw new ObjectDisposedException("Native input session");
+                bool alive;
+                try { alive = isAlive(); }
+                catch (Win32Exception error) {
+                    throw new Win32Exception(error.NativeErrorCode,
+                        "Native input target=" + Pid + "; state=unavailable; " + error.Message);
+                }
+                if (!alive) throw new InvalidOperationException(
+                    "Native input target=" + Pid + "; state=exited; retained target process has exited");
+            }
+            internal T Invoke<T>(Func<T> operation) {
+                if (disposed) throw new ObjectDisposedException("Native input session");
+                if (!attached) {
+                    try {
+                        AttachWithRetry(Pid, attach, isAlive, milliseconds, pause, detach);
+                        attached = true;
+                        // AttachConsole resets control handlers. Ignore Ctrl+C
+                        // only in this helper, after attachment, so a signal for
+                        // R or a shell cannot terminate the input transport.
+                        ignoreControlC();
+                        EnsureAlive();
+                    } catch {
+                        Dispose();
+                        throw;
+                    }
+                } else EnsureAlive();
+                // A failed operation is never retried, reattached or resubmitted.
+                // Its CONIN$ handle closes before final session detachment.
+                return operation();
+            }
+            public void Dispose() {
+                if (disposed) return;
+                disposed = true;
+                try { detach(); }
+                finally { releaseTarget(); }
+            }
+        }
+        private static AttachmentSession targetConsole;
+
+        public static void OpenTarget(uint pid) {
+            if (targetConsole != null) throw new InvalidOperationException("Native input session already opened.");
             // This method runs only in the isolated worker, never the CI host.
+            // Save its redirected control streams before calling this method.
             FreeConsole();
             Process target = null;
             IntPtr targetHandle;
             try {
                 target = Process.GetProcessById((int)pid);
-                // Keep this process handle open throughout attachment and the
-                // operation. A recycled PID must never select another target.
+                // Keep this process handle open for the entire worker session.
+                // A recycled PID must never select another target.
                 targetHandle = target.Handle;
             } catch (Win32Exception error) {
                 if (target != null) target.Dispose();
@@ -176,9 +239,9 @@ namespace PrismRepl.Tests {
                 throw new InvalidOperationException(AttachmentDiagnostic(pid, 0, 0,
                     "exited", 0, "target exited before retaining its process handle"), error);
             }
-            using (target) {
+            try {
                 Stopwatch timer = Stopwatch.StartNew();
-                return WithAttachment(pid, () => {
+                targetConsole = new AttachmentSession(pid, () => {
                     bool attached = AttachConsole(pid);
                     return new AttachmentResult(attached, attached ? 0 : Marshal.GetLastWin32Error());
                 }, () => {
@@ -187,12 +250,27 @@ namespace PrismRepl.Tests {
                     if (state == 0) return false;
                     int code = Marshal.GetLastWin32Error();
                     throw new Win32Exception(code, "WaitForSingleObject(target) failed");
-                }, () => timer.ElapsedMilliseconds, Thread.Sleep, () => { FreeConsole(); }, operation);
+                }, () => timer.ElapsedMilliseconds, Thread.Sleep, () => { FreeConsole(); },
+                    () => Check(SetConsoleCtrlHandler(IntPtr.Zero, true), "SetConsoleCtrlHandler(ignore Ctrl+C)"),
+                    target.Dispose);
+            } catch {
+                target.Dispose();
+                throw;
             }
         }
+        public static void CloseTarget() {
+            AttachmentSession session = targetConsole;
+            targetConsole = null;
+            if (session != null) session.Dispose();
+        }
+        private static T WithTargetConsole<T>(uint pid, Func<T> operation) {
+            if (targetConsole == null || targetConsole.Pid != pid)
+                throw new InvalidOperationException("Native input session is not open for target=" + pid);
+            return targetConsole.Invoke(operation);
+        }
         private static void Write(uint pid, Record[] records, bool ordinary = false) {
-            if (records.Length == 0) return;
             WithTargetConsole(pid, () => {
+                if (records.Length == 0) return true;
                 IntPtr input = new IntPtr(-1);
                 try {
                     // The worker has redirected control pipes. Never use its
@@ -204,6 +282,7 @@ namespace PrismRepl.Tests {
                     // the R top-level cooked reader by accident.
                     Stopwatch timer = Stopwatch.StartNew();
                     while (true) {
+                        targetConsole.EnsureAlive();
                         uint mode;
                         Check(GetConsoleMode(input, out mode), "GetConsoleMode");
                         // Rterm can leave processed input on (mode=1), or
@@ -219,6 +298,7 @@ namespace PrismRepl.Tests {
                         int count = Math.Min(1024, records.Length - offset);
                         Record[] batch = new Record[count];
                         Array.Copy(records, offset, batch, 0, count);
+                        targetConsole.EnsureAlive();
                         uint written;
                         Check(WriteConsoleInputW(input, batch, (uint)count, out written), "WriteConsoleInputW");
                         if (written == 0 || written > count) throw new InvalidOperationException("Invalid console write count");
@@ -248,6 +328,7 @@ namespace PrismRepl.Tests {
                     Check(input != new IntPtr(-1), "CreateFileW(CONIN$)");
                     uint mode;
                     Check(GetConsoleMode(input, out mode), "GetConsoleMode");
+                    targetConsole.EnsureAlive();
                     return IsNativeMode(mode);
                 } finally {
                     if (input != new IntPtr(-1)) CloseHandle(input);

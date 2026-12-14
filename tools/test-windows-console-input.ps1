@@ -1,5 +1,5 @@
-# Exercise the actual C# attachment retry loop with controlled API results and
-# time. Requires PowerShell 7, but neither Windows, R nor native console calls.
+# Exercise actual C# attachment and session lifetime with controlled API results
+# and time. Requires PowerShell 7, but neither Windows, R nor console calls.
 $ErrorActionPreference = 'Stop'
 try {
     if (-not ('PrismRepl.Tests.ConsoleInputAttachmentTests' -as [type])) {
@@ -10,7 +10,7 @@ try {
     }
     $passed = [PrismRepl.Tests.ConsoleInputAttachmentTests]::Run()
     foreach ($name in $passed) { Write-Output "PASS: $name" }
-    Write-Output "PASS: $($passed.Count) native console attachment tests."
+    Write-Output "PASS: $($passed.Count) native console attachment and lifetime tests."
 } catch {
     [Console]::Error.WriteLine("FAIL: $($_.Exception.Message)")
     throw
