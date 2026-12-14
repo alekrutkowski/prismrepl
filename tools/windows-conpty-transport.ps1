@@ -3,6 +3,8 @@
 [CmdletBinding()]
 param([int] $TimeoutSeconds = 45)
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'windows-screen-state.ps1')
+$screenFile = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'prism-screen-' + [Guid]::NewGuid() + '.bin')
 if (-not ('PrismRepl.Tests.ConptyHost' -as [type])) {
     Add-Type -Path (Join-Path $PSScriptRoot 'native/ConptyHost.cs')
 }
@@ -45,13 +47,10 @@ try {
         ('-NoLogo -NoProfile -NonInteractive -File "' + $roundtrip + '"'), $PSScriptRoot, 100, 24)
     $session.StartNativeInput($powershell, (Join-Path $PSScriptRoot 'native/windows-input-worker.ps1'))
     Wait-Transport 'NATIVE_RECORDS_READY'
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    do {
-        $row = $session.CurrentRow()
-        if ($row.Trim() -eq '[42] r>') { break }
-        Start-Sleep -Milliseconds 50
-    } while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds)
-    if ($row.Trim() -ne '[42] r>') { throw "Native screen-row round trip failed: $row" }
+    Initialize-PrismScreen 24 100 $screenFile
+    Wait-PrismDraft
+    $view = Get-PrismScreen
+    if ($view.row.Trim() -ne '[42] r>') { throw "Native screen-row round trip failed: $($view.row)" }
     $session.SendLiteral("$esc[200~aa`n" + [char]0x6f22 + [char]::ConvertFromUtf32(0x1f9ea) + "$esc[201~")
     $session.SendKey(74, 10, 8)
     $session.SendKey(13, 13, 0)
@@ -61,5 +60,6 @@ try {
     }
     Write-Output 'PASS: real native records, repeated characters, LF, UTF-16, Ctrl+J and Enter.'
 } finally {
-    if ($session) { $session.Dispose() }
+    try { if ($session) { $session.Dispose() } }
+    finally { [IO.File]::Delete($screenFile) }
 }

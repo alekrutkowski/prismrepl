@@ -3,6 +3,7 @@
 param([string] $Rterm = '', [int] $TimeoutSeconds = 45, [string] $LogPath = 'windows-launch-smoke.log')
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-probe-cleanup.ps1')
+. (Join-Path $PSScriptRoot 'windows-screen-state.ps1')
 $primaryFailure = $null
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
     throw 'Windows ConPTY is required.'
@@ -38,6 +39,7 @@ function Wait-Text([string] $marker, [int] $After = 0, [switch] $Raw) {
     throw "Missing '$marker' in launcher output (Rterm $state, captured $($session.Snapshot().Length) characters): $(Plain $session.Snapshot())"
 }
 function Send-Prism([string] $text) {
+    Wait-PrismDraft
     $session.SendLiteral("$esc[200~" + $text + "$esc[201~")
     Start-Sleep -Milliseconds 100
     $session.SendKey(13, 13, 0)
@@ -75,15 +77,15 @@ try {
         $arguments = '--quiet --no-save --no-environ --no-site-file'
         if (-not $restore) { $arguments += ' --no-restore' }
         $session = [PrismRepl.Tests.ConptyHost]::new($Rterm, $arguments, $directory, 120, 30)
+        Initialize-PrismScreen 30 120 (Join-Path $directory 'screen.bin')
         $session.StartNativeInput((Get-Process -Id $PID).Path, (Join-Path $PSScriptRoot 'native/windows-input-worker.ps1'))
         Wait-Text 'Prism launcher: type 0 and press Enter to start Prism.'
-        Wait-Text '> '
+        Wait-PrismOrdinaryPrompt
         if ($session.Snapshot().Contains("$esc[?1049h")) {
             throw 'Prism launched before the ordinary top-level task.'
         }
         $offset = $session.Snapshot().Length
-        $session.SendOrdinaryKey(48, 48, 0)
-        $session.SendOrdinaryKey(13, 13, 0)
+        $session.Send("0`r")
         Wait-Text '[1] r> ' $offset
         Start-Sleep -Milliseconds 150
         $offset = $session.Snapshot().Length
@@ -94,10 +96,8 @@ try {
         Start-Sleep -Milliseconds 150
         $offset = $session.Snapshot().Length
         Send-Prism ':quit'
-        Wait-Text "$esc[?1049l" $offset -Raw
-        Start-Sleep -Milliseconds 150
-        $session.SendOrdinaryLiteral('stopifnot(!"prismrepl-launch" %in% getTaskCallbackNames()); cat(paste0("BASE_RETURN_", profile_probe, "\n")); q("no")')
-        $session.SendOrdinaryKey(13, 13, 0)
+        Wait-PrismOrdinaryPrompt
+        $session.Send('stopifnot(!"prismrepl-launch" %in% getTaskCallbackNames()); cat(paste0("BASE_RETURN_", profile_probe, "\n")); q("no")' + "`r")
         Wait-Text 'BASE_RETURN_21' $offset
         if (-not $session.WaitForExit(10000) -or $session.ExitCode -ne 0) {
             throw 'The ordinary R session did not exit successfully.'

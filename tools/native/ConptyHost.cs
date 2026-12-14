@@ -156,12 +156,14 @@ namespace PrismRepl.Tests {
             }
         }
 
-        public string Snapshot() {
+        public byte[] SnapshotBytes() {
             lock (outputLock) {
                 if (readerError != null) throw new IOException(readerError);
-                return Encoding.UTF8.GetString(output.ToArray());
+                return output.ToArray();
             }
         }
+
+        public string Snapshot() { return Encoding.UTF8.GetString(SnapshotBytes()); }
 
         public void Send(string text) {
             byte[] bytes = Encoding.UTF8.GetBytes(text);
@@ -232,11 +234,11 @@ namespace PrismRepl.Tests {
             SendNative(String.Format(CultureInfo.InvariantCulture, "O {0} {1} {2}", vk, character, modifiers));
         }
 
-        public string CurrentRow() {
-            string response = RequestNative("ROW");
-            if (!response.StartsWith("ROW ", StringComparison.Ordinal))
-                throw new IOException("Native input worker: " + response);
-            return Encoding.Unicode.GetString(Convert.FromBase64String(response.Substring(4)));
+        public bool NativeInputReady() {
+            string response = RequestNative("MODE");
+            if (response == "NATIVE") return true;
+            if (response == "ORDINARY") return false;
+            throw new IOException("Native input worker: " + response);
         }
 
         public void SendKey(int vk, int character, int modifiers) {

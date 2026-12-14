@@ -98,6 +98,9 @@ jobs:
           & $rTools.Rscript tools/test-cran-worker.R
           if ($LASTEXITCODE -ne 0) { throw 'Completion worker verification failed' }
           $failedProbes = @()
+          $python = (Get-Command python.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
+          & $python tools/test-windows-screen-state.py
+          if ($LASTEXITCODE -ne 0) { $failedProbes += 'tools/test-windows-screen-state.py' }
           foreach ($probe in @('./tools/windows-conpty-transport.ps1', './tools/windows-console-smoke.ps1', './tools/windows-launch-smoke.ps1')) {
             Write-Host "=== Terminal probe: $probe ==="
             try {

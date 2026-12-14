@@ -134,11 +134,19 @@ uses `AttachConsole`, `CONIN$` and `WriteConsoleInputW` to queue actual key
 records without serializing them through ConPTY's VT parser. Its independent
 round-trip check uses `ReadConsoleInputW` and verifies the exact UTF-16 units
 and modifiers. The raw pipe transport check remains separate. Ordinary Rterm
-input uses a separate request that waits for processed input to be disabled.
-The worker reads the current visible cursor row through `CONOUT$` for
-editor readiness; the probe drains pending output before checking the final
-cursor reset. The launcher probe uses explicit top-level activation on Windows,
-then verifies ordinary R recovery and removal of the startup callback.
+input uses a separate request that waits until Prism's native input mode is
+no longer active, since Rterm may leave processed input enabled. The native
+worker queries only `CONIN$` and `GetConsoleMode`. For screen readiness,
+`windows-screen-state.ps1` and `windows-screen-state.py` replay the actual
+ConPTY output bytes with the same pure VT model used by the POSIX probes
+and additional differential-update operations. No `CONOUT$` readback or
+cursor-info call in a separate console client is required. The probe drains
+pending output before checking the final cursor reset. The launcher probe
+uses explicit top-level activation on Windows, verifies a restored ordinary
+prompt and input mode (even when ConPTY redraws rather than forwarding an
+exact alternate-screen exit sequence), then executes an ordinary R command
+and checks removal of the startup callback. Python 3.8+ is required only for
+these tests; it is not a package dependency.
 They are excluded from the built CRAN source tarball with
 the rest of `tools/`. A Windows CI result is required before describing this
 integration test as passed; running the POSIX tests does not test Windows.

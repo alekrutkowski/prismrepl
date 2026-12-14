@@ -42,31 +42,14 @@ namespace PrismRepl.Tests {
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern bool ReadConsoleInputW(IntPtr handle, [Out] Record[] records,
             uint length, out uint read);
-        [StructLayout(LayoutKind.Sequential)]
-        private struct Coord { public short X, Y; }
-        [StructLayout(LayoutKind.Sequential)]
-        private struct SmallRect { public short Left, Top, Right, Bottom; }
-        [StructLayout(LayoutKind.Sequential)]
-        private struct ScreenInfo {
-            public Coord Size, Cursor;
-            public ushort Attributes;
-            public SmallRect Window;
-            public Coord MaximumWindowSize;
-        }
-        [StructLayout(LayoutKind.Sequential)]
-        private struct CursorInfo { public uint Size; public int Visible; }
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool GetConsoleCursorInfo(IntPtr handle, out CursorInfo info);
-        [DllImport("kernel32.dll", SetLastError = true)]
-        private static extern bool GetConsoleScreenBufferInfo(IntPtr handle, out ScreenInfo info);
-        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
-        private static extern bool ReadConsoleOutputCharacterW(IntPtr handle, StringBuilder text,
-            uint length, Coord start, out uint read);
         [DllImport("kernel32.dll", SetLastError = true)]
         private static extern uint WaitForSingleObject(IntPtr handle, uint milliseconds);
 
         private static void Check(bool success, string operation) {
-            if (!success) throw new Win32Exception(Marshal.GetLastWin32Error(), operation);
+            if (!success) {
+                int code = Marshal.GetLastWin32Error();
+                throw new Win32Exception(code, operation + " failed (Win32 " + code + "): " + new Win32Exception(code).Message);
+            }
         }
         private static Record KeyRecord(int key, int character, int modifiers) {
             if (key < 0 || key > 65535 || character < 0 || character > 65535 || modifiers < 0)
@@ -87,6 +70,9 @@ namespace PrismRepl.Tests {
             for (int i = 0; i < text.Length; ++i) records[i] = KeyRecord(0, text[i], 0);
             return records;
         }
+        private static bool IsNativeMode(uint mode) {
+            return (mode & 7U) == 0 && (mode & 8U) != 0;
+        }
         private static void Write(uint pid, Record[] records, bool ordinary = false) {
             if (records.Length == 0) return;
             // This method runs only in the isolated worker, never the CI host.
@@ -105,11 +91,10 @@ namespace PrismRepl.Tests {
                 while (true) {
                     uint mode;
                     Check(GetConsoleMode(input, out mode), "GetConsoleMode");
-                    // Rterm's getline clears ENABLE_PROCESSED_INPUT only.
-                    // Ordinary-reader injection is explicit and follows a
-                    // verified ordinary prompt, never a Prism draft.
-                    if (ordinary ? (mode & 1U) == 0 :
-                        ((mode & 7U) == 0 && (mode & 8U) != 0)) break;
+                    // Rterm can leave processed input on (mode=1), or
+                    // use its own unprocessed reader. Neither is Prism's
+                    // native input mode. Callers verify ordinary prompts.
+                    if (ordinary ? !IsNativeMode(mode) : IsNativeMode(mode)) break;
                     if (timer.ElapsedMilliseconds >= 10000)
                         throw new TimeoutException("Native console input did not open; mode=" + mode);
                     Thread.Sleep(20);
@@ -139,43 +124,30 @@ namespace PrismRepl.Tests {
         public static void WriteOrdinaryKey(uint pid, int key, int character, int modifiers) {
             Write(pid, new Record[] { KeyRecord(key, character, modifiers) }, true);
         }
-        // Observe the actual active input row, not a possibly delayed VT
-        // transcript. Return empty outside Prism's native input mode.
-        public static string CurrentRow(uint pid) {
+        // Query input readiness only. Reading the screen buffer of a
+        // different ConPTY client is not a portable console operation.
+        public static bool NativeInputReady(uint pid) {
             FreeConsole();
             Check(AttachConsole(pid), "AttachConsole(target)");
-            IntPtr input = new IntPtr(-1), output = new IntPtr(-1);
+            IntPtr input = new IntPtr(-1);
             try {
                 input = CreateFileW("CONIN$", 0x80000000U, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
                 Check(input != new IntPtr(-1), "CreateFileW(CONIN$)");
                 uint mode;
                 Check(GetConsoleMode(input, out mode), "GetConsoleMode");
-                if ((mode & 7U) != 0 || (mode & 8U) == 0) return "";
-                output = CreateFileW("CONOUT$", 0x80000000U, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
-                Check(output != new IntPtr(-1), "CreateFileW(CONOUT$)");
-                CursorInfo cursor;
-                Check(GetConsoleCursorInfo(output, out cursor), "GetConsoleCursorInfo");
-                if (cursor.Visible == 0) return "";
-                ScreenInfo info;
-                Check(GetConsoleScreenBufferInfo(output, out info), "GetConsoleScreenBufferInfo");
-                if (info.Cursor.Y < info.Window.Top || info.Cursor.Y > info.Window.Bottom) return "";
-                Coord start = new Coord { X = info.Window.Left, Y = info.Cursor.Y };
-                int width = info.Window.Right - info.Window.Left + 1;
-                if (width <= 0) return "";
-                StringBuilder row = new StringBuilder(width + 1);
-                uint read;
-                Check(ReadConsoleOutputCharacterW(output, row, (uint)width, start, out read),
-                    "ReadConsoleOutputCharacterW");
-                if (read != width) return "";
-                return row.ToString();
+                return IsNativeMode(mode);
             } finally {
-                if (output != new IntPtr(-1)) CloseHandle(output);
                 if (input != new IntPtr(-1)) CloseHandle(input);
                 FreeConsole();
             }
         }
         // Standalone real-console transport check. No R or Prism code involved.
         public static void VerifyRoundTrip() {
+            // Mode 1 was observed on the R 4.5.0 CI runner; it is an
+            // ordinary console mode, not a reason to block input forever.
+            if (IsNativeMode(0U) || IsNativeMode(1U) || IsNativeMode(9U) ||
+                !IsNativeMode(8U) || !IsNativeMode(136U))
+                throw new InvalidOperationException("Console mode classification failed.");
             IntPtr input = GetStdHandle(-10);
             uint saved;
             Check(GetConsoleMode(input, out saved), "GetConsoleMode(probe)");
@@ -187,7 +159,6 @@ namespace PrismRepl.Tests {
                 expected[expectedText.Length] = KeyRecord(74, 10, 8);
                 expected[expectedText.Length + 1] = KeyRecord(13, 13, 0);
                 Console.WriteLine("NATIVE_RECORDS_READY");
-                Console.CursorVisible = true;
                 Console.Write(" [42] r> ");
                 Console.Out.Flush();
                 Stopwatch timer = Stopwatch.StartNew();

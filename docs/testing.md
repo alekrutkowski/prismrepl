@@ -8,7 +8,7 @@ Run in the extracted repository directory's parent (adjust the folder name as ne
 
 ```sh
 R CMD build prismrepl-main
-R CMD check --as-cran --no-manual prismrepl_0.7.0.9022.tar.gz
+R CMD check --as-cran --no-manual prismrepl_0.7.0.9023.tar.gz
 ```
 
 Remove `--no-manual` once LaTeX is working to check the complete PDF manual.
@@ -135,7 +135,7 @@ benchmark script for both. In Bash, with the working directory at the repository
 ```sh
 mkdir -p "$HOME/prism-benchmark/baseline" "$HOME/prism-benchmark/candidate"
 R CMD INSTALL -l "$HOME/prism-benchmark/baseline" /path/to/prismrepl_0.6.10.tar.gz
-R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9022.tar.gz
+R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9023.tar.gz
 R_LIBS="$HOME/prism-benchmark/baseline" Rscript --vanilla tools/benchmark-enhancements.R baseline.tsv
 R_LIBS="$HOME/prism-benchmark/candidate" Rscript --vanilla tools/benchmark-enhancements.R candidate.tsv
 Rscript --vanilla tools/compare-enhancements.R baseline.tsv candidate.tsv

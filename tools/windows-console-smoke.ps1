@@ -46,21 +46,7 @@ function Wait-PrismText([string] $marker, [int] $After = 0) {
     throw "Missing console output '$marker' (Rterm $state, captured $($session.Snapshot().Length) characters).`n$tail"
 }
 
-# Read the actual cursor row from CONOUT$, with native input mode verified.
-# ConPTY's differential output may omit unchanged prompt text; an old
-# transcript marker alone cannot prove a new editor has opened.
-function Wait-PrismDraft([string] $draft = '') {
-    $timer = [Diagnostics.Stopwatch]::StartNew()
-    $pattern = '^\s*\[\d+\] r>\s*' + [regex]::Escape($draft.TrimEnd()) + '\s*(?:[\u2502|].*)?$'
-    $row = ''
-    while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
-        if ($session.HasExited) { break }
-        $row = $session.CurrentRow()
-        if ($row -match $pattern) { return }
-        Start-Sleep -Milliseconds 50
-    }
-    throw "Native editor did not reach draft '$draft'; last cursor row: $row"
-}
+. (Join-Path $PSScriptRoot 'windows-screen-state.ps1')
 
 function Send-PrismExpression([string] $code, [string] $Staged = '') {
     Wait-PrismDraft $Staged
@@ -123,6 +109,7 @@ try {
         (Join-Path $temporary 'prismprobe.dll'), 'Process')
     $session = [PrismRepl.Tests.ConptyHost]::new($Rterm,
         '--vanilla --quiet', $packageRoot, 110, 34)
+    Initialize-PrismScreen 34 110 (Join-Path $temporary 'screen.bin')
     $session.StartNativeInput((Get-Process -Id $PID).Path, (Join-Path $nativeRoot 'windows-input-worker.ps1'))
     Wait-PrismText '>'
     $bootstrap = (Join-Path $nativeRoot 'windows-console-session.R').Replace('\', '/')
@@ -342,7 +329,7 @@ try {
     Wait-PrismText 'PIPE_6'
     Write-Host 'PASS: evaluation, clipboard, Unicode, undo/redo, long input and completion.'
 
-    $session.Resize(90, 32)
+    Resize-PrismScreen 32 90
     Start-Sleep -Milliseconds 250
     $resizeOffset = $session.Snapshot().Length
     Send-PrismExpression 'cat(paste0("SIZE_", paste(prismrepl:::term_size(), collapse="x"), "\n"))'

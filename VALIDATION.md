@@ -1,3 +1,52 @@
+# Validation of prismrepl 0.7.0.9023
+
+GitHub Actions run 48831570263 (attempt 1, 0.7.0.9022, 11 December 2026):
+all 12 package checks report `Status: OK`. All 60 Ubuntu and all 30 macOS
+terminal probes pass. The four raw ConPTY transports and the four R native
+paste/Unicode/keyboard-record round trips pass. The independent native
+transport and console probes fail when the newly added `GetConsoleCursorInfo`
+call is made from the separate input worker. The ARM64 launcher passes both
+workspace restoration scenarios. The release and devel x86-64 launchers show
+ordinary R after `:quit` but do not expose the exact expected alternate-screen
+exit sequence. The R 4.5.0 launcher is blocked by an incorrect ordinary-input
+mode assumption (`mode=1`).
+
+Targeted changes:
+
+- Remove screen-buffer readback from the isolated Windows native input
+  worker. Keep the successful direct keyboard-record input path. Query only
+  the actual input mode, and replay the captured VT output on the host using
+  the existing pure POSIX screen model plus differential-update operations.
+  Preserve raw UTF-8 bytes and verify the current cursor row, complete frame
+  and visible cursor together with native input readiness before typing.
+- Recognize ordinary input modes by the absence of Prism's native-mode
+  signature, including the observed mode 1. The launcher uses the proven raw
+  ConPTY transport for ordinary R commands. Its return-to-R test waits for an
+  actual ordinary prompt and non-native input mode instead of a specific
+  forwarded DEC private-mode sequence. It still checks successful ordinary
+  R evaluation, removal of the startup callback and clean process exit.
+- Add nine offline screen-replay fixtures and run them in both Windows CI
+  workflows before the live probes. These cover differential edits, erase and
+  cursor operations, partial UTF-8 and VT controls, hidden cursors, resize,
+  primary-screen redraws and the standalone native prompt. Keep strict
+  terminal restoration and cursor-color reset assertions in the live test.
+- No production R, C or launcher code, package dependencies, platform matrix,
+  or existing validation gate has been changed. Python is used by the test
+  harness only. The Windows startup behavior introduced in 0.7.0.9022 remains.
+
+Local validation: 9 new screen-replay tests, 5 targeted Windows harness tests,
+7 documentation tests, 12 source archive tests, 11 release manifest tests,
+and the native key/mouse parser pass. Both workflow YAML files parse. The
+full existing terminal-harness Python suite exceeded the local execution
+limit during its subprocess exit/timeout test; no full-suite pass is claimed.
+The changed C# and PowerShell harness needs execution on Windows, and the
+new screen model still needs verification against live ConPTY output. The
+previous revision's package-check and POSIX results are not results for this
+revision. Build the convenience source archive with R CMD build before
+checking it.
+
+---
+
 # Validation of prismrepl 0.7.0.9022
 
 GitHub Actions run 48822274447 (attempt 1, 0.7.0.9021, 11 December 2026):
