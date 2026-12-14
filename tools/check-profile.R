@@ -110,6 +110,42 @@
   out
 }
 
+#' Remove a Private Probe Directory After Process-Tree Termination
+#' @param path The exact staging directory owned by this probe.
+#' @param timeout Maximum additional cleanup time in seconds, including zero
+#'   for a single deletion attempt. This does not extend the worker deadline.
+#' @param previous NULL or the original probe condition, retained if cleanup fails.
+#' @return TRUE invisibly after the directory has actually disappeared.
+#' @noRd
+.prism_check_cleanup <- function(path, timeout = 5, previous = NULL) {
+  stopifnot("probe cleanup path must be nonempty" = is.character(path) &&
+    length(path) == 1L && !is.na(path) && nzchar(path),
+    "cleanup timeout must be nonnegative" = is.numeric(timeout) && length(timeout) == 1L &&
+      is.finite(timeout) && timeout >= 0,
+    "previous probe failure must be absent or a condition" =
+      is.null(previous) || inherits(previous, "condition"))
+  started <- proc.time()[["elapsed"]]
+  repeat {
+    # Windows may retain descendant-held files briefly after kill_tree().
+    # Retry only this owned path; never rerun the probe or expand wildcards.
+    suppressWarnings(unlink(path, recursive = TRUE, force = TRUE, expand = FALSE))
+    removed <- !file.exists(path)
+    if (removed) break
+    remaining <- timeout - (proc.time()[["elapsed"]] - started)
+    if (remaining <= 0) {
+      residue <- list.files(path, all.files = TRUE, no.. = TRUE,
+        recursive = TRUE, include.dirs = TRUE)
+      stop(paste0(if (!is.null(previous)) paste0(conditionMessage(previous), "\n"),
+        "Private probe cleanup failed after ", timeout, " seconds: ", path,
+        "\nRemaining paths: ", if (length(residue)) paste(utils::head(residue, 20L),
+          collapse = ", ") else "<directory remains>"), call. = FALSE)
+    }
+    Sys.sleep(min(0.05, remaining))
+  }
+  stopifnot("successful cleanup must remove the private probe path" = isTRUE(removed))
+  invisible(removed)
+}
+
 #' Probe the Environment of the Standard Checker in a Fresh R Process
 #' @param request_path Private serialized request from prism_check_context().
 #' @return NULL invisibly; the result is written to the requested private path.
@@ -184,40 +220,44 @@ prism_check_context <- function(r, directory, profile = NULL, timeout = 30,
   workdir <- normalizePath(workdir, winslash = "/", mustWork = TRUE)
   staging <- tempfile("profile-probe-", tmpdir = directory)
   stopifnot("private probe directory must be created" = dir.create(staging, mode = "0700"))
-  on.exit(unlink(staging, recursive = TRUE), add = TRUE)
-  script <- file.path(staging, "probe.R")
-  request_path <- file.path(staging, "request.rds")
-  result_path <- file.path(staging, "result.rds")
-  stdout_path <- file.path(staging, "stdout.txt")
-  stderr_path <- file.path(staging, "stderr.txt")
-  expected <- if (is.null(profile)) NULL else if (nzchar(profile))
-    .prism_check_path(profile) else ""
-  request <- list(r = r, expected_profile = expected, result = result_path)
-  writeLines(c(".prism_check_path <-", deparse(.prism_check_path, width.cutoff = 100L),
-    ".prism_check_output <-", deparse(.prism_check_output, width.cutoff = 100L),
-    ".prism_check_config <-", deparse(.prism_check_config, width.cutoff = 100L),
-    "worker <-", deparse(.prism_check_worker, width.cutoff = 100L),
-    "worker(commandArgs(trailingOnly = TRUE)[[1L]])"), script, useBytes = TRUE)
-  saveRDS(request, request_path)
-  invisible(Sys.chmod(c(script, request_path), "0600"))
-  environment <- c("current", R_DEFAULT_PACKAGES = "", LC_COLLATE = "C",
-    if (!is.null(expected)) c(R_CHECK_ENVIRON = expected))
-  # R.exe on Windows launches Rterm.exe. With pipes, processx kills the
-  # launcher on timeout, then waits for descendant-held output pipes before
-  # its deferred kill_tree() can run. Private files avoid that EOF wait and
-  # let tree cleanup finish before captured output or results are inspected.
-  result <- processx::run(r, c("--no-restore", "--no-save", "--no-echo",
-    paste0("--file=", script), "--args", request_path), env = environment,
-    wd = workdir, timeout = timeout, error_on_status = FALSE, cleanup_tree = TRUE,
-    stdout = stdout_path, stderr = stderr_path)
-  result$stdout <- readLines(stdout_path, warn = FALSE, skipNul = TRUE)
-  result$stderr <- readLines(stderr_path, warn = FALSE, skipNul = TRUE)
-  out <- .prism_check_result(result, result_path, timeout)
-  stopifnot("probe must return complete runtime and configuration metadata" = is.list(out) &&
-    identical(out$r, r) && identical(out$working_directory, workdir) &&
-    is.list(out$runtime) && is.list(out$profile) &&
-    is.character(out$settings) && is.list(out$config))
-  out
+  previous <- NULL
+  on.exit(.prism_check_cleanup(staging, previous = previous), add = TRUE)
+  withCallingHandlers({
+    script <- file.path(staging, "probe.R")
+    request_path <- file.path(staging, "request.rds")
+    result_path <- file.path(staging, "result.rds")
+    stdout_path <- file.path(staging, "stdout.txt")
+    stderr_path <- file.path(staging, "stderr.txt")
+    expected <- if (is.null(profile)) NULL else if (nzchar(profile))
+      .prism_check_path(profile) else ""
+    request <- list(r = r, expected_profile = expected, result = result_path)
+    writeLines(c(".prism_check_path <-", deparse(.prism_check_path, width.cutoff = 100L),
+      ".prism_check_output <-", deparse(.prism_check_output, width.cutoff = 100L),
+      ".prism_check_config <-", deparse(.prism_check_config, width.cutoff = 100L),
+      "worker <-", deparse(.prism_check_worker, width.cutoff = 100L),
+      "worker(commandArgs(trailingOnly = TRUE)[[1L]])"), script, useBytes = TRUE)
+    saveRDS(request, request_path)
+    invisible(Sys.chmod(c(script, request_path), "0600"))
+    environment <- c("current", R_DEFAULT_PACKAGES = "", LC_COLLATE = "C",
+      if (!is.null(expected)) c(R_CHECK_ENVIRON = expected))
+    # R.exe on Windows launches Rterm.exe. Private output files avoid a
+    # descendant-held pipe EOF wait before processx's deferred kill_tree().
+    # Termination can still release Windows file handles asynchronously;
+    # the exit handler verifies deletion within a separate cleanup budget.
+    result <- processx::run(r, c("--no-restore", "--no-save", "--no-echo",
+      paste0("--file=", script), "--args", request_path), env = environment,
+      wd = workdir, timeout = timeout, error_on_status = FALSE, cleanup_tree = TRUE,
+      stdout = stdout_path, stderr = stderr_path)
+    result$stdout <- readLines(stdout_path, warn = FALSE, skipNul = TRUE)
+    result$stderr <- readLines(stderr_path, warn = FALSE, skipNul = TRUE)
+    out <- .prism_check_result(result, result_path, timeout)
+    stopifnot("probe must return complete runtime and configuration metadata" = is.list(out) &&
+      identical(out$r, r) && identical(out$working_directory, workdir) &&
+      is.list(out$runtime) && is.list(out$profile) &&
+      is.character(out$settings) && is.list(out$config))
+    out
+  }, error = function(error) previous <<- error,
+    interrupt = function(interrupt) previous <<- interrupt)
 }
 
 #' Identify the Leaf-Frame Flag in Active and Build-Default C Settings

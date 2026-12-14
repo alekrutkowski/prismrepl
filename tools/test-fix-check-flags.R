@@ -6,6 +6,74 @@ script <- sub("^--file=", "", grep("^--file=", commandArgs(), value = TRUE)[[1L]
 source(file.path(dirname(normalizePath(script)), "check-profile.R"))
 source(file.path(dirname(normalizePath(script)), "fix-check-flags.R"))
 
+#' Exercise Transient and Persistent Probe File Locks Without Timing Races
+#' @return NULL invisibly after all cleanup assertions pass.
+#' @noRd
+test_check_probe_cleanup <- function() {
+  directory <- tempfile("prism-probe-cleanup-test-")
+  stopifnot("private cleanup-test directory must exist" = dir.create(directory, mode = "0700"))
+  on.exit(base::unlink(directory, recursive = TRUE), add = TRUE)
+  path <- file.path(directory, "profile-probe-[locked]")
+  neighbor <- file.path(directory, "profile-probe-l")
+  stopifnot("cleanup fixtures must exist" = dir.create(path) && dir.create(neighbor))
+  writeLines("owned output", file.path(path, "stdout.txt"))
+  writeLines("must survive", file.path(neighbor, "sentinel.txt"))
+  cleanup <- .prism_check_cleanup
+  environment(cleanup) <- environment()
+  attempts <- 0L
+  elapsed <- 0
+  sleeps <- numeric()
+  proc.time <- function() c(elapsed = elapsed)
+  Sys.sleep <- function(seconds) {
+    sleeps <<- c(sleeps, seconds)
+    elapsed <<- elapsed + seconds
+  }
+  unlink <- function(x, ...) {
+    attempts <<- attempts + 1L
+    # A nonzero status, then a misleading zero while a file still exists:
+    # cleanup must observe the filesystem, not assume a status proves removal.
+    if (attempts == 1L) return(1L)
+    if (attempts == 2L) return(0L)
+    base::unlink(x, ...)
+  }
+  stopifnot("transient deletion failures must be retried until the path disappears" =
+      isTRUE(cleanup(path)) && attempts == 3L && !file.exists(path),
+    "cleanup must wait only between unsuccessful attempts" = length(sleeps) == 2L && all(sleeps > 0),
+    "literal path cleanup must preserve a neighboring wildcard match" =
+      file.exists(file.path(neighbor, "sentinel.txt")))
+  attempts <- 0L
+  elapsed <- 0
+  sleeps <- numeric()
+  stopifnot("an absent directory must need no wait" = isTRUE(cleanup(path)) &&
+    attempts == 1L && !length(sleeps))
+
+  stopifnot("persistent-lock fixture must exist" = dir.create(path))
+  writeLines("held output", file.path(path, "stderr.txt"))
+  unlink <- function(x, ...) { attempts <<- attempts + 1L; 1L }
+  attempts <- 0L
+  previous <- simpleError("ORIGINAL_PROBE_FAILURE: exit 23; captured stderr")
+  error <- tryCatch(cleanup(path, timeout = 0.12, previous = previous), error = identity)
+  stopifnot("persistent locks must fail within the separate cleanup deadline" =
+      inherits(error, "error") && elapsed <= 0.12 && length(sleeps) > 0L,
+    "cleanup failure must retain the original probe diagnostic" =
+      grepl(conditionMessage(previous), conditionMessage(error), fixed = TRUE),
+    "cleanup failure must identify the retained directory and file" =
+      grepl(path, conditionMessage(error), fixed = TRUE) &&
+      grepl("stderr.txt", conditionMessage(error), fixed = TRUE),
+    "cleanup must report failure rather than pretend the directory disappeared" = file.exists(path),
+    "cleanup must leave unrelated files alone even when its deadline expires" =
+      file.exists(file.path(neighbor, "sentinel.txt")))
+  attempts <- 0L
+  sleeps <- numeric()
+  error <- tryCatch(cleanup(path, timeout = 0), error = identity)
+  stopifnot("zero cleanup allowance must make one attempt and report failure without sleeping" =
+    inherits(error, "error") && attempts == 1L && !length(sleeps) &&
+      grepl("Private probe cleanup failed", conditionMessage(error), fixed = TRUE))
+  cat("PASS: transient probe file locks, verified deletion, literal paths, bounded permanent-lock\n",
+    "failure, retained primary diagnostics and no waits after successful cleanup.\n")
+  invisible(NULL)
+}
+
 #' Exercise Probe Failure Diagnostics with Controlled Child Processes
 #' @return NULL invisibly after all assertions pass.
 #' @noRd
@@ -22,6 +90,9 @@ test_check_probe_failures <- function() {
       grepl(detail, message, fixed = TRUE), logical(1L))]
     if (length(missing)) stop("Fixture '", fixture, "' is missing required diagnostics:\n",
       paste(missing, collapse = "\n"), "\nActual error:\n", message, call. = FALSE)
+    remaining <- list.files(directory, pattern = "^profile-probe-", full.names = TRUE)
+    if (length(remaining)) stop("Fixture '", fixture,
+      "' left private probe directories:\n", paste(remaining, collapse = "\n"), call. = FALSE)
     message
   }
   path <- file.path(directory, "result.rds")
@@ -118,6 +189,55 @@ test_check_probe_failures <- function() {
       proc.time()[["elapsed"]] - started < 30,
     "the timed-out descendant must not finish its startup script" = !file.exists(late_startup))
   stopifnot("failed probes must remove their private staging directories" =
+    !length(list.files(directory, pattern = "^profile-probe-")))
+
+  # Exercise the actual probe's exit handler with deterministic sharing denials.
+  # These fixtures run on every OS, including systems that allow unlinking open files.
+  probe <- prism_check_context
+  environment(probe) <- environment()
+  real_cleanup <- .prism_check_cleanup
+  cleanup <- real_cleanup
+  cleanup_environment <- new.env(parent = environment(cleanup))
+  cleanup_environment$attempts <- 0L
+  cleanup_environment$unlink <- function(x, ...) {
+    attempts <- cleanup_environment$attempts + 1L
+    cleanup_environment$attempts <- attempts
+    if (attempts < 3L) 1L else base::unlink(x, ...)
+  }
+  environment(cleanup) <- cleanup_environment
+  .prism_check_cleanup <- cleanup
+  failed(function() probe(r, directory, profile = "", timeout = 0.1, workdir = directory),
+    c("Timed out: TRUE", "Shared deadline: 0.1 seconds", "Result file: missing"),
+    fixture = "startup timeout with transient file locks")
+  stopifnot("the real timeout exit handler must retry transient file locks" =
+    cleanup_environment$attempts >= 3L && !file.exists(late_startup))
+
+  # A permanent lock must not erase the exit status or captured child output.
+  cleanup_environment$unlink <- function(...) 1L
+  .prism_check_cleanup <- function(path, previous = NULL) cleanup(path, timeout = 0, previous = previous)
+  writeLines(c('cat("ORIGINAL_CLEANUP_STDERR\\n", file = stderr())',
+    'quit(save = "no", status = 23L, runLast = FALSE)'), startup)
+  error <- tryCatch(probe(r, directory, profile = "", workdir = directory), error = identity)
+  stopifnot("a permanent lock must preserve the real probe failure and explain cleanup failure" =
+    inherits(error, "error") && all(vapply(c("Exit status: 23", "ORIGINAL_CLEANUP_STDERR",
+      "Private probe cleanup failed", "Remaining paths:", "stderr.txt"),
+      function(detail) grepl(detail, conditionMessage(error), fixed = TRUE), logical(1L))))
+  remaining <- list.files(directory, pattern = "^profile-probe-", full.names = TRUE)
+  invisible(lapply(remaining, real_cleanup))
+  stopifnot("the permanent-lock fixture must clean its deliberately retained directories" =
+    !length(list.files(directory, pattern = "^profile-probe-")))
+
+  writeLines('system2 <- function(...) "-O2"', startup)
+  error <- tryCatch(probe(r, directory, profile = "", workdir = directory), error = identity)
+  remaining <- list.files(directory, pattern = "^profile-probe-", full.names = TRUE)
+  stopifnot("a successful worker must still fail if its private directory cannot be removed" =
+      inherits(error, "error") && grepl("Private probe cleanup failed", conditionMessage(error), fixed = TRUE),
+    "the successful-worker fixture must have produced its actual metadata result" =
+      length(remaining) == 1L && file.exists(file.path(remaining, "result.rds")),
+    "a cleanup-only failure must not inherit another probe's diagnostic" =
+      !grepl("Exit status: 23", conditionMessage(error), fixed = TRUE))
+  invisible(lapply(remaining, real_cleanup))
+  stopifnot("the successful-worker fixture must clean its deliberately retained directory" =
     !length(list.files(directory, pattern = "^profile-probe-")))
   cat("PASS: probe failures retain exit status, timeout, result-file state and captured output;\n",
     "compiler query failures name the variable and source, preserve details and never retry;\n",
@@ -244,5 +364,6 @@ test_fix_check_flags <- function() {
   invisible(NULL)
 }
 
+test_check_probe_cleanup()
 test_check_probe_failures()
 test_fix_check_flags()

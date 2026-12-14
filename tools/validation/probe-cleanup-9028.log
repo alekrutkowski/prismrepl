@@ -1,0 +1,63 @@
+prismrepl 0.7.0.9028: targeted validation
+Runtime: Linux R 4.5.0; processx 3.10.0; ps 1.9.3; R6 2.6.1
+
+test-fix-check-flags (exit 0)
+PASS: transient probe file locks, verified deletion, literal paths, bounded permanent-lock
+ failure, retained primary diagnostics and no waits after successful cleanup.
+Compiler configuration query: R CMD config CFLAGS (active)
+Compiler configuration query: R CMD config CPPFLAGS (default)
+Compiler configuration query: R CMD config CC (active)
+Compiler configuration query: R CMD config CPICFLAGS (active)
+PASS: probe failures retain exit status, timeout, result-file state and captured output;
+ compiler query failures name the variable and source, preserve details and never retry;
+ the parent watchdog remains enforced and failed probes clean private staging files.
+PASS: R 4.5.0 persistent profile repair, exact byte preservation, backups, idempotence,
+ undo with later edits, edited-block refusal, inherited-only guard, cross-build
+ revalidation, new-profile cleanup, disabled-profile refusal and unchanged clocks/compiler.
+
+test-check-profile (exit 0)
+PASS: R 4.5.0 scoped profiles, original bytes, inherited expansion, compiler/Makevars identity,
+ private permissions, active timestamp check, five-minute leeway, provenance guard,
+ startup override rejection and unchanged parent environment.
+
+test-check-package (exit 0)
+PASS: R 4.5.0 offline driver checks: UTC/profile fail-closed, complete check arguments,
+ matching startup directory, merged UTF-8 logs, SHA-256 identity, target sections,
+ child exit status, warning preservation, audit, no overwrite and cleanup.
+
+test-check-clock (exit 0)
+Clock verification: 109 offline assertions passed on R 4.5.0. No network requests made.
+
+check-docs (exit 0)
+test_builtin_command_reference (__main__.DocumentationChecks.test_builtin_command_reference) ... ok
+test_current_version_examples (__main__.DocumentationChecks.test_current_version_examples) ... ok
+test_direct_dependency_credits (__main__.DocumentationChecks.test_direct_dependency_credits) ... ok
+test_installed_guide_is_current (__main__.DocumentationChecks.test_installed_guide_is_current) ... ok
+test_installed_guide_location (__main__.DocumentationChecks.test_installed_guide_location) ... ok
+test_local_links_and_headings (__main__.DocumentationChecks.test_local_links_and_headings) ... ok
+test_required_acknowledgment_section (__main__.DocumentationChecks.test_required_acknowledgment_section) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.054s
+
+OK
+
+Controlled regression with old one-attempt cleanup
+MUTATION: substitute the old single-attempt cleanup behavior.
+Compiler configuration query: R CMD config CFLAGS (active)
+Compiler configuration query: R CMD config CPPFLAGS (default)
+Compiler configuration query: R CMD config CC (active)
+Compiler configuration query: R CMD config CPICFLAGS (active)
+EXPECTED FAILURE: Fixture 'startup timeout with transient file locks' left private probe directories:
+/tmp/RtmphtsZ9M/prism-probe-failures-test-625b2ac6e/profile-probe-6219d9478
+RESTORE: run the same integration tests with the patched cleanup.
+Compiler configuration query: R CMD config CFLAGS (active)
+Compiler configuration query: R CMD config CPPFLAGS (default)
+Compiler configuration query: R CMD config CC (active)
+Compiler configuration query: R CMD config CPICFLAGS (active)
+PASS: probe failures retain exit status, timeout, result-file state and captured output;
+ compiler query failures name the variable and source, preserve details and never retry;
+ the parent watchdog remains enforced and failed probes clean private staging files.
+PASS: the integration regression rejects old cleanup and accepts the patch.
+
+R CMD build: passed; source archive validation: passed (160 source files).

@@ -1,3 +1,86 @@
+# Validation of prismrepl 0.7.0.9028
+
+## Evidence from the uploaded run
+
+[Run 49318242336](https://github.com/alekrutkowski/prismrepl/actions/runs/49318242336)
+checked version 0.7.0.9027 on 14 December 2026. Its supplied log archive contains
+three failed jobs. Each fails the same final assertion in
+`tools/test-fix-check-flags.R`: `failed probes must remove their private staging directories`.
+
+| Configuration                       | Failing step                                   |
+| ----------------------------------- | ---------------------------------------------- |
+| Windows 2022, x86_64, R 4.5.0        | Verify persistent compiler-flag repair offline |
+| Windows 2022, x86_64, R devel        | Verify persistent compiler-flag repair offline |
+| Windows 11 ARM64, R release         | Verify persistent compiler-flag repair offline |
+
+All 11 available R CMD check logs report `Status: OK`. All four recorded Windows
+console/TUI steps complete successfully. Windows x86_64 R release also passes
+the entire persistent compiler-repair script. No macOS ARM64 job log is present
+in this attachment, so its outcome is not inferred.
+
+## Correction
+
+The probe previously registered one `unlink()` call and ignored its result.
+After a timed-out Windows launcher terminates, its descendant can still be
+releasing file handles. The next immediate deletion can therefore leave the
+private staging directory behind. The logs establish that removal failed;
+the exact locked file and handle owner are not reported.
+
+[Microsoft documents asynchronous process termination and pending I/O](https://learn.microsoft.com/en-us/windows/win32/api/processthreadsapi/nf-processthreadsapi-terminateprocess).
+This behavior, the existing process-tree cleanup and the intermittent Windows
+results support the diagnosis. The previous private-file output capture remains
+necessary to avoid the older pipe EOF hang documented below.
+
+`tools/check-profile.R` now removes the exact owned path and verifies that it
+has disappeared. It retries only an unsuccessful deletion, allowing up to five
+additional seconds for cleanup with pauses of at most 50 milliseconds. A normal
+successful removal adds no wait. Wildcard expansion is disabled.
+
+The worker retains its original shared deadline. No compiler query or probe is
+repeated. If cleanup still fails, the error lists remaining paths and preserves
+the original probe diagnostic, including exit status and captured output. A
+worker that otherwise succeeds also fails if its private directory cannot be
+removed. Cleanup runs on normal return, errors and interrupts.
+
+## Verification completed for this revision
+
+The following checks passed using Linux R 4.5.0, processx 3.10.0, ps 1.9.3 and
+R6 2.6.1:
+
+| Verification                         | Result                                                              |
+| ------------------------------------ | ------------------------------------------------------------------- |
+| Persistent repair and probe failures  | Complete script passes, including all new cleanup fixtures           |
+| Scoped check profiles                | Complete script passes                                              |
+| Check-driver orchestration           | Complete offline script passes                                      |
+| Clock verification                   | 109 offline assertions pass                                         |
+| Documentation                        | All seven checks pass                                               |
+| R CMD build                          | Creates the genuine 0.7.0.9028 source tarball                         |
+| Exact source-archive validation       | All 160 source files and the generated installed guide pass          |
+| Regression with old cleanup restored | Fails specifically on the injected transient file-lock integration   |
+| Same regression with this correction | Passes                                                              |
+
+New portable fixtures simulate transient file locks, a misleading successful
+deletion status while a path still exists, permanent refusal, a zero cleanup
+allowance and literal bracket characters in paths. Actual subprocess fixtures
+cover the 0.1-second startup timeout, child exit 23 and successful metadata
+production followed by cleanup failure. They verify that unrelated files are
+preserved, original diagnostics survive and errors do not leak between calls.
+The simulated refusal makes the Windows cleanup race testable on Linux too.
+
+See `tools/validation/probe-cleanup-9028.log` for the recorded test output and
+old-behavior regression result.
+
+All 57 production files under `R/`, `src/` and `inst/launch/` match the uploaded
+repository byte for byte. Both workflow files are also unchanged. This revision
+changes developer cleanup and its regression tests, then updates the version,
+examples, installed guide and validation record. All existing platform gates
+and failure assertions remain enabled.
+
+The next hosted Actions run must confirm the fix on native Windows. No green
+GitHub run for 0.7.0.9028 or new native Windows execution is claimed here.
+
+---
+
 # Validation of prismrepl 0.7.0.9027
 
 ## Evidence from the new run

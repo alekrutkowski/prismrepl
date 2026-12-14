@@ -8,11 +8,11 @@ Run in the extracted repository directory's parent (adjust the folder name as ne
 
 ```sh
 R CMD build prismrepl-main
-R CMD check --as-cran --no-manual prismrepl_0.7.0.9027.tar.gz
+R CMD check --as-cran --no-manual prismrepl_0.7.0.9028.tar.gz
 ```
 
 Remove `--no-manual` once LaTeX is working to check the complete PDF manual.
-The 0.7.0.9027 source download is built with `R CMD build` and includes its
+The 0.7.0.9028 source download is built with `R CMD build` and includes its
 R-generated `Packaged` metadata. Check that exact tarball before release or CRAN
 submission. Earlier convenience source-format downloads must first be rebuilt
 with R. The strict archive gate requires an actual R-built archive.
@@ -150,6 +150,16 @@ cleanup. This prevents a Windows R launcher descendant from holding output
 pipes open after the launcher times out. Failure-test mismatches identify the
 fixture, missing diagnostic fragments and actual error. The timeout fixture
 also checks elapsed time and rejects a child that continues through its sleep.
+
+After process termination, deletion of the probe's private directory is verified.
+Transient Windows file locks get a separate cleanup allowance of up to five
+seconds, with short waits only after an unsuccessful deletion. This does not
+extend the worker's deadline or repeat a compiler query. A permanent cleanup
+failure reports the remaining paths together with the original probe diagnostic.
+Portable fixtures simulate delayed file-handle release, permanent locks and
+literal filenames containing brackets. They also verify that a successful
+worker cannot return success while leaving its private directory behind.
+
 Run the profile and persistent-repair regressions with:
 
 ```sh
@@ -204,7 +214,7 @@ benchmark script for both. In Bash, with the working directory at the repository
 ```sh
 mkdir -p "$HOME/prism-benchmark/baseline" "$HOME/prism-benchmark/candidate"
 R CMD INSTALL -l "$HOME/prism-benchmark/baseline" /path/to/prismrepl_0.6.10.tar.gz
-R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9027.tar.gz
+R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9028.tar.gz
 R_LIBS="$HOME/prism-benchmark/baseline" Rscript --vanilla tools/benchmark-enhancements.R baseline.tsv
 R_LIBS="$HOME/prism-benchmark/candidate" Rscript --vanilla tools/benchmark-enhancements.R candidate.tsv
 Rscript --vanilla tools/compare-enhancements.R baseline.tsv candidate.tsv
