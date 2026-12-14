@@ -133,11 +133,11 @@ jobs:
           $python = (Get-Command python.exe -CommandType Application -TotalCount 1 -ErrorAction Stop).Source
           & $python tools/test-windows-screen-state.py
           if ($LASTEXITCODE -ne 0) { $failedProbes += 'tools/test-windows-screen-state.py' }
-          foreach ($probe in @('./tools/windows-conpty-transport.ps1', './tools/windows-console-smoke.ps1', './tools/windows-launch-smoke.ps1')) {
+          foreach ($probe in @('./tools/test-windows-session-completion.ps1', './tools/windows-conpty-transport.ps1', './tools/windows-console-smoke.ps1', './tools/windows-launch-smoke.ps1')) {
             Write-Host "=== Terminal probe: $probe ==="
             try {
-              if ($probe -like '*transport.ps1') { & $probe }
-              else { & $probe -Rterm $rTools.Rterm }
+              if ($probe -like '*-smoke.ps1') { & $probe -Rterm $rTools.Rterm }
+              else { & $probe }
             } catch {
               $failedProbes += $probe
               Write-Host "FAIL: ${probe}: $_"

@@ -1,3 +1,79 @@
+# Validation of prismrepl 0.7.0.9025
+
+## Evidence from the failing run
+
+[GitHub Actions run 49257001682](https://github.com/alekrutkowski/prismrepl/actions/runs/49257001682)
+(attempt 1, commit `ab604efb6d0255ef98797b23e593fc999b18d630`,
+version 0.7.0.9024, 14 December 2026) has one failed Windows launcher scenario:
+x64 R release with workspace restoration disabled.
+
+All 12 package checks report `Status: OK`, and all 12 exact checked source
+archives validate. All 90 POSIX terminal scripts pass. All four Windows console
+smoke probes now pass, including the shell-return, cursor-reset and primary-screen
+restoration fixes from 0.7.0.9024. Both transport checks pass on all four Windows
+configurations. Seven of the eight launcher scenarios report success.
+
+The remaining launcher error says `Missing 'BASE_RETURN_21'` and reports
+`Rterm exited with code 0`. Its own diagnostic transcript contains the intact
+generated `BASE_RETURN_21` line. The final ordinary R expression therefore ran
+successfully. `Wait-Text` took a snapshot before the marker arrived, then broke
+immediately on process exit; a later snapshot used in its error message already
+contained the missing result. The existing output drain ran only after that
+premature assertion.
+
+## Targeted correction
+
+- Add shared `Assert-PrismSessionExit` in
+  `tools/windows-session-completion.ps1`. It waits for the child to exit,
+  invokes the existing `FinishOutput()` drain, takes the final snapshot, then
+  requires both exit status zero and the generated marker. Exit timeouts,
+  drain failures, nonzero exits and genuinely missing output still fail.
+- Use that helper for the launcher, console and both independent transport
+  completion paths. The final launcher expression still checks removal of
+  the startup callback, generates its marker from the profile value, and
+  executes `q("no")`. Offset-aware matching rejects earlier output.
+- Add 10 deterministic PowerShell regression cases with a fake session that
+  withholds final output until `FinishOutput()`. Both Windows workflows run
+  them before the live probes. Failures are thrown so their aggregate probe
+  runners record them and fail the job.
+- Preserve package behavior: all 57 files under `R/`, `src/` and `inst/launch/`
+  are byte-for-byte identical to 0.7.0.9024. Version metadata, documentation,
+  test infrastructure and workflow commands are updated. The platform matrix
+  and existing validation requirements remain enabled.
+
+Microsoft's [pseudoconsole lifecycle documentation](https://learn.microsoft.com/en-us/windows/console/creating-a-pseudoconsole-session)
+explains that closing the pseudoconsole can emit a final frame that must be
+drained. A signaled child process alone is not proof of output completion.
+
+## Local verification of 0.7.0.9025
+
+- 10/10 completion regression cases executed successfully in PowerShell 7.6.6:
+  late final output; empty or missing output; nonzero exit; exit timeout;
+  drain exception; matching before and after the requested offset; terminal
+  control normalization; and rejection of an echoed source expression.
+- A deliberately mutated helper that reads the snapshot before draining fails
+  the regression. Its failure also propagates through the same invocation
+  pattern used by the aggregate CI runner.
+- 29/29 terminal-harness safeguards, 13/13 Windows screen-replay fixtures,
+  7/7 documentation checks and 12/12 source-archive guard tests pass.
+- All 10 PowerShell scripts parse successfully with the PowerShell parser;
+  both workflow YAML files parse.
+- The full repository archive and all 160 source-package files are checked
+  against the working files before delivery. The guide and version agree.
+
+These local checks exercise the actual shared PowerShell completion helper,
+but the fake session does not call Windows APIs. A fresh hosted Windows run
+for 0.7.0.9025 remains pending. The 0.7.0.9024 results above are evidence for
+the unchanged package implementation, not a claimed hosted result for this
+new revision.
+
+The full repository archive contains the workflow and harness correction.
+The convenience source-format archive omits repository-only files and has
+no fabricated `Packaged` metadata. Build with R CMD build before strict source
+validation or a CRAN check.
+
+---
+
 # Validation of prismrepl 0.7.0.9024
 
 ## Evidence from the failing run

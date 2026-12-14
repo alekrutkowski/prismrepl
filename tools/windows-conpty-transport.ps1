@@ -4,6 +4,7 @@
 param([int] $TimeoutSeconds = 45)
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-screen-state.ps1')
+. (Join-Path $PSScriptRoot 'windows-session-completion.ps1')
 $screenFile = [IO.Path]::Combine([IO.Path]::GetTempPath(), 'prism-screen-' + [Guid]::NewGuid() + '.bin')
 if (-not ('PrismRepl.Tests.ConptyHost' -as [type])) {
     Add-Type -Path (Join-Path $PSScriptRoot 'native/ConptyHost.cs')
@@ -36,9 +37,7 @@ try {
     $session.Send('echo PRISM_TRANSPORT_%PRISM_TRANSPORT_VALUE%' + "`r")
     Wait-Transport 'PRISM_TRANSPORT_42'
     $session.Send('exit /b 0' + "`r")
-    if (-not $session.WaitForExit(10000) -or $session.ExitCode -ne 0) {
-        throw 'ConPTY transport child did not exit successfully.'
-    }
+    Assert-PrismSessionExit $session 'PRISM_TRANSPORT_42'
     Write-Output 'PASS: ConPTY captures startup output, receives input, captures generated output and exits normally.'
     $session.Dispose()
     $session = $null
@@ -54,10 +53,7 @@ try {
     $session.SendLiteral("$esc[200~aa`n" + [char]0x6f22 + [char]::ConvertFromUtf32(0x1f9ea) + "$esc[201~")
     $session.SendKey(74, 10, 8)
     $session.SendKey(13, 13, 0)
-    Wait-Transport 'NATIVE_RECORDS_OK'
-    if (-not $session.WaitForExit(10000) -or $session.ExitCode -ne 0) {
-        throw 'Native record round-trip child did not exit successfully.'
-    }
+    Assert-PrismSessionExit $session 'NATIVE_RECORDS_OK'
     Write-Output 'PASS: real native records, repeated characters, LF, UTF-16, Ctrl+J and Enter.'
 } finally {
     try { if ($session) { $session.Dispose() } }

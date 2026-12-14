@@ -9,6 +9,7 @@ param(
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-probe-cleanup.ps1')
+. (Join-Path $PSScriptRoot 'windows-session-completion.ps1')
 $primaryFailure = $null
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
     throw 'This integration test requires Windows and the ConPTY API.'
@@ -354,12 +355,9 @@ try {
     # ConPTY can implement the buffer switch with a redraw. Verify its
     # visible result and the original primary screen's later restoration.
     Wait-PrismFullscreen $primaryMarker
+    $exitOffset = $session.Snapshot().Length
     Send-PrismExpression ':quit'
-    Wait-PrismText 'WINDOWS_SESSION_RESTORE_OK'
-    if (-not $session.WaitForExit(10000) -or $session.ExitCode -ne 0) {
-        throw 'The R process did not exit successfully.'
-    }
-    $session.FinishOutput()
+    Assert-PrismSessionExit $session 'WINDOWS_SESSION_RESTORE_OK' -After $exitOffset
     Wait-PrismPrimaryScreen $primaryMarker
     $cursorControls = [regex]::Matches($session.Snapshot(),
         '\x1b\](12;[^\x07\x1b]*|112;?)(?:\x07|\x1b\\)')

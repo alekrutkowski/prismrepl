@@ -8,7 +8,7 @@ Run in the extracted repository directory's parent (adjust the folder name as ne
 
 ```sh
 R CMD build prismrepl-main
-R CMD check --as-cran --no-manual prismrepl_0.7.0.9024.tar.gz
+R CMD check --as-cran --no-manual prismrepl_0.7.0.9025.tar.gz
 ```
 
 Remove `--no-manual` once LaTeX is working to check the complete PDF manual.
@@ -103,6 +103,21 @@ The test still requires an actual reset after the last cursor tint. Run
 `python3 tools/test-windows-cursor-reset.py` with a C compiler on POSIX to check
 the production reset writers against the older parser behavior.
 
+Final Windows success markers are checked only after the child has exited
+and ConPTY's output reader has drained. A process-exit notification can arrive
+before the final output frame. The shared `Assert-PrismSessionExit` helper
+requires both exit status zero and the generated marker in the final capture.
+It is used by the launcher, console and independent transport probes.
+Run its deterministic regression cases on any platform with PowerShell 7:
+
+```powershell
+pwsh -NoLogo -NoProfile -File tools/test-windows-session-completion.ps1
+```
+
+The fixture withholds the final output until drainage, and also checks real
+failure cases such as a missing marker, nonzero exit, timeout and drain error.
+Both Windows workflows run these cases before their live ConPTY probes.
+
 ## Test coverage of the 0.7 features
 
 | Area                      | Automated checks                                                                                                                                                                                                                          |
@@ -150,7 +165,7 @@ benchmark script for both. In Bash, with the working directory at the repository
 ```sh
 mkdir -p "$HOME/prism-benchmark/baseline" "$HOME/prism-benchmark/candidate"
 R CMD INSTALL -l "$HOME/prism-benchmark/baseline" /path/to/prismrepl_0.6.10.tar.gz
-R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9024.tar.gz
+R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9025.tar.gz
 R_LIBS="$HOME/prism-benchmark/baseline" Rscript --vanilla tools/benchmark-enhancements.R baseline.tsv
 R_LIBS="$HOME/prism-benchmark/candidate" Rscript --vanilla tools/benchmark-enhancements.R candidate.tsv
 Rscript --vanilla tools/compare-enhancements.R baseline.tsv candidate.tsv

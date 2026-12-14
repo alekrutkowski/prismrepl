@@ -347,7 +347,7 @@ class PromptReadinessTests(unittest.TestCase):
         probe = (TOOLS / "windows-conpty-transport.ps1").read_text(encoding="utf-8")
         self.assertIn("Wait-Transport 'PRISM_TRANSPORT_42'", probe)
         self.assertIn("Wait-Transport 'NATIVE_RECORDS_READY'", probe)
-        self.assertIn("Wait-Transport 'NATIVE_RECORDS_OK'", probe)
+        self.assertIn("Assert-PrismSessionExit $session 'NATIVE_RECORDS_OK'", probe)
         self.assertIn('windows-input-roundtrip.ps1', probe)
         native = (TOOLS / "native/ConsoleInput.cs").read_text(encoding="utf-8")
         self.assertIn('Check(ReadConsoleInputW(input, one, 1, out read)', native)
@@ -407,7 +407,7 @@ class PromptReadinessTests(unittest.TestCase):
         self.assertIn('host must acknowledge the seeded primary screen', fixture)
         self.assertIn('Wait-PrismPrimaryScreen $primaryMarker\n    $session.SendKey(13, 13, 0)', probe)
         self.assertIn('Wait-PrismFullscreen $primaryMarker', probe)
-        self.assertIn('$session.FinishOutput()\n    Wait-PrismPrimaryScreen $primaryMarker', probe)
+        self.assertIn("Assert-PrismSessionExit $session 'WINDOWS_SESSION_RESTORE_OK' -After $exitOffset\n    Wait-PrismPrimaryScreen $primaryMarker", probe)
         self.assertIn('-not $view.screen.Contains($PrimaryMarker)', readiness)
         self.assertIn('$view.screen.Contains($PrimaryMarker)', readiness)
         self.assertNotIn('$raw.Contains("$esc[?1049h")', probe)
@@ -418,10 +418,27 @@ class PromptReadinessTests(unittest.TestCase):
         self.assertIn('cursor = if (.Platform$OS.type == "windows") "" else NULL', leave)
         self.assertLess(leave.index('term_write('), leave.index('term_output_screen(FALSE)'))
         probe = (TOOLS / "windows-console-smoke.ps1").read_text(encoding="utf-8")
-        self.assertLess(probe.index('$session.FinishOutput()'), probe.index('$cursorControls = [regex]::Matches'))
+        self.assertLess(probe.index('Assert-PrismSessionExit $session'), probe.index('$cursorControls = [regex]::Matches'))
         host = (TOOLS / "native/ConptyHost.cs").read_text(encoding="utf-8")
         finish = host.split('public void FinishOutput()', 1)[1].split('public void Dispose()', 1)[0]
         self.assertLess(finish.index('ClosePseudoConsole(console)'), finish.index('reader.Join(10000)'))
+
+    def test_windows_final_markers_are_checked_after_output_completion(self):
+        helper = (TOOLS / 'windows-session-completion.ps1').read_text(encoding='utf-8')
+        self.assertLess(helper.index('$Session.WaitForExit('), helper.index('$Session.FinishOutput()'))
+        self.assertLess(helper.index('$Session.FinishOutput()'), helper.index('$Session.Snapshot()'))
+        self.assertLess(helper.index('$Session.Snapshot()'), helper.index('$text.Contains($Marker)'))
+        self.assertIn('$exitCode -ne 0', helper)
+        for name, marker in (('windows-launch-smoke.ps1', 'BASE_RETURN_21'),
+                             ('windows-console-smoke.ps1', 'WINDOWS_SESSION_RESTORE_OK'),
+                             ('windows-conpty-transport.ps1', 'NATIVE_RECORDS_OK')):
+            text = (TOOLS / name).read_text(encoding='utf-8')
+            self.assertIn('windows-session-completion.ps1', text)
+            self.assertIn(f"Assert-PrismSessionExit $session '{marker}'", text)
+            self.assertNotRegex(text, rf"Wait-(?:Text|PrismText|Transport) '{marker}'")
+        for name in ('check.yaml', 'release.yaml'):
+            text = (TOOLS.parent / '.github/workflows' / name).read_text(encoding='utf-8')
+            self.assertIn('./tools/test-windows-session-completion.ps1', text)
 
     def test_intel_resolver_rejects_mismatched_release_or_non_https_binary(self):
         with tempfile.TemporaryDirectory() as directory:

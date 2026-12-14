@@ -4,6 +4,7 @@ param([string] $Rterm = '', [int] $TimeoutSeconds = 45, [string] $LogPath = 'win
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'windows-probe-cleanup.ps1')
 . (Join-Path $PSScriptRoot 'windows-screen-state.ps1')
+. (Join-Path $PSScriptRoot 'windows-session-completion.ps1')
 $primaryFailure = $null
 if ([Environment]::OSVersion.Platform -ne [PlatformID]::Win32NT) {
     throw 'Windows ConPTY is required.'
@@ -98,11 +99,7 @@ try {
         Send-Prism ':quit'
         Wait-PrismOrdinaryPrompt
         $session.Send('stopifnot(!"prismrepl-launch" %in% getTaskCallbackNames()); cat(paste0("BASE_RETURN_", profile_probe, "\n")); q("no")' + "`r")
-        Wait-Text 'BASE_RETURN_21' $offset
-        if (-not $session.WaitForExit(10000) -or $session.ExitCode -ne 0) {
-            throw 'The ordinary R session did not exit successfully.'
-        }
-        $session.FinishOutput()
+        Assert-PrismSessionExit $session 'BASE_RETURN_21' -After $offset
         Write-Output "PASS: top-level Windows startup, restored=$restore, ordinary R return."
         [IO.File]::AppendAllText([IO.Path]::GetFullPath($LogPath), $session.Snapshot(), [Text.UTF8Encoding]::new($false))
         $session.Dispose()

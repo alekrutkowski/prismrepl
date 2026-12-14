@@ -143,7 +143,13 @@ worker queries only `CONIN$` and `GetConsoleMode`. For screen readiness,
 ConPTY output bytes with the same pure VT model used by the POSIX probes
 and additional differential-update operations. No `CONOUT$` readback or
 cursor-info call in a separate console client is required. The probe drains
-pending output before checking the final cursor reset. On Windows the reset
+pending output before checking the final cursor reset. Completed child
+processes use the shared `Assert-PrismSessionExit` helper: wait for exit,
+finish and drain ConPTY output, then require exit status zero and a generated
+success marker in the final capture. A process-exit event alone does not mean
+that the reader has received the final output. The portable
+`test-windows-session-completion.ps1` exercises this ordering with deterministic
+delayed-output, missing-output, error and timeout fixtures. On Windows the reset
 uses `OSC 112 ; BEL`: the empty-payload separator is required by older console
 parsers. The strict final reset assertion accepts the equivalent forms with
 or without that separator. The Windows shell-return pause uses a temporary
