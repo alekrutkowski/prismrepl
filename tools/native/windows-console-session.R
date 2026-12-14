@@ -186,6 +186,25 @@
     ns$term_write("NATIVE_PASTE_OK\r\n")
   })()
   cat("NATIVE_OUTPUT_GUARD_OK\n")
+  # Let the host observe a real primary screen before fullscreen painting.
+  # Its marker must disappear while Prism is active and reappear on return,
+  # even on ConPTY versions that redraw buffers without forwarding DECSET.
+  (function() {
+    ready <- ns$term_open(mouse = FALSE)
+    stopifnot("fullscreen entry gate must open native input" = !is.null(ready))
+    on.exit(ns$term_close(ready), add = TRUE)
+    ns$term_write(paste0("\033[2J\033[HPRISM_PRIMARY_BUFFER_SENTINEL\r\n",
+                        "NATIVE_FULLSCREEN_READY\r\n"))
+    deadline <- proc.time()[["elapsed"]] + 30
+    repeat {
+      event <- ns$term_read(ready, 50L)
+      if (identical(event$type, "key") && identical(event$key, "enter")) break
+      stopifnot("fullscreen entry gate requires an explicit Enter" =
+                  event$type %in% c("timeout", "resize"),
+                "host must acknowledge the seeded primary screen" =
+                  proc.time()[["elapsed"]] < deadline)
+    }
+  })()
   before_repl <- snapshot()
   prismrepl::repl(config = prismrepl::repl_config(
     ui = "fullscreen", theme = "black", color = TRUE, sidebar = TRUE, history_file = NULL,

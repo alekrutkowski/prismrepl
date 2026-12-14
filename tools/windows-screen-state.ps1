@@ -48,3 +48,51 @@ function Wait-PrismOrdinaryPrompt {
     }
     throw "Ordinary R prompt did not return; last cursor row: $row"
 }
+
+function Wait-PrismShellPause {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $row = ''
+    while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        if ($session.HasExited) { break }
+        $view = Get-PrismScreen
+        $row = $view.row.Trim()
+        # The Windows pause owns a temporary native reader. R 4.5's ordinary
+        # readline consumes Ctrl+C without returning to its caller.
+        if ($view.complete -and $view.visible -and
+            $row -eq 'Press Enter to return to Prism (Ctrl+C also returns):' -and
+            $session.NativeInputReady()) { return }
+        Start-Sleep -Milliseconds 50
+    }
+    throw "Shell-return prompt was not ready for native input; last cursor row: $row"
+}
+
+function Wait-PrismFullscreen([string] $PrimaryMarker) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $view = $null
+    while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        if ($session.HasExited) { break }
+        $view = Get-PrismScreen
+        $row = ($view.row -split '[\u2502|]', 2)[0]
+        if ($view.complete -and $view.visible -and
+            $row -match '^\s*\[\d+\] r>\s*$' -and
+            $view.screen.Contains('PRISM REPL') -and
+            -not $view.screen.Contains($PrimaryMarker) -and
+            $session.NativeInputReady()) { return }
+        Start-Sleep -Milliseconds 50
+    }
+    throw "Fullscreen view did not replace the seeded primary screen.`n$($view.screen)"
+}
+
+function Wait-PrismPrimaryScreen([string] $PrimaryMarker) {
+    $timer = [Diagnostics.Stopwatch]::StartNew()
+    $view = $null
+    while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+        $view = Get-PrismScreen
+        if ($view.complete -and $view.visible -and
+            $view.screen.Contains($PrimaryMarker) -and
+            -not $view.screen.Contains('PRISM REPL')) { return }
+        if ($session.HasExited) { break }
+        Start-Sleep -Milliseconds 50
+    }
+    throw "The seeded primary screen was not visible.`n$($view.screen)"
+}

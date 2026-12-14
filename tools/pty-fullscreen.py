@@ -183,7 +183,7 @@ class Screen:
                                                    for part in parts)
                         self.cursor_color = color.upper()
                         self.cursor_colors.append(self.cursor_color)
-                    elif payload == "112":
+                    elif payload in ("112", "112;"):
                         self.cursor_color = "profile"
                         self.cursor_colors.append("profile")
                     index = end + size

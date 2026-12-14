@@ -18,6 +18,7 @@ $nativeRoot = Join-Path $PSScriptRoot 'native'
 $temporary = Join-Path ([IO.Path]::GetTempPath()) ('prismrepl-conpty-' + [Guid]::NewGuid())
 $session = $null
 $esc = [char]27
+$primaryMarker = 'PRISM_PRIMARY_BUFFER_SENTINEL'
 $oldEnvironment = @{}
 foreach ($name in @('TERM', 'COLORTERM', 'NO_COLOR', 'PRISM_CONSOLE_PROBE')) {
     $oldEnvironment[$name] = [Environment]::GetEnvironmentVariable($name, 'Process')
@@ -123,7 +124,11 @@ try {
     Write-Host 'PASS: native ConPTY paste, Unicode and Ctrl+J/Enter records.'
     Wait-PrismText 'NATIVE_OUTPUT_GUARD_OK'
     Wait-PrismText ('NATIVE_FRAME_' + [char]0x6f22 + [char]0x5b57 + ' ' + [char]::ConvertFromUtf32(0x1f9ea))
+    Wait-PrismText 'NATIVE_FULLSCREEN_READY'
+    Wait-PrismPrimaryScreen $primaryMarker
+    $session.SendKey(13, 13, 0)
     Wait-PrismText '[1] r> '
+    Wait-PrismFullscreen $primaryMarker
     Wait-PrismCursorColor '#FFFFFF'
     Wait-PrismText 'R RAM:'
     # The first command must open a paste-ready import draft even if the
@@ -184,7 +189,8 @@ try {
     Wait-PrismText 'SHELL_ARGS_one two_three four' $shellOffset
     Wait-PrismText 'Press Enter to return to Prism' $shellOffset
     $resumeOffset = $session.Snapshot().Length
-    $session.SendOrdinaryKey(13, 13, 0)
+    Wait-PrismShellPause
+    $session.SendKey(13, 13, 0)
     Wait-PrismDraft
 
     $shellOffset = $session.Snapshot().Length
@@ -192,7 +198,8 @@ try {
     Wait-PrismText 'Shell exited with status 7.' $shellOffset
     Wait-PrismText 'Press Enter to return to Prism' $shellOffset
     $resumeOffset = $session.Snapshot().Length
-    $session.SendOrdinaryKey(67, 3, 8)
+    Wait-PrismShellPause
+    $session.SendKey(67, 3, 8)
     Wait-PrismDraft
     Send-PrismExpression 'stopifnot(identical(.Last.value,7L)); cat(paste0("SHELL_", "RECOVERED\n"))'
     Wait-PrismText 'SHELL_RECOVERED' $resumeOffset
@@ -344,18 +351,19 @@ try {
     if ($raw -notmatch '\x1b\[[0-9;]*38;2;') {
         throw 'No truecolor foreground sequence reached the ConPTY output stream.'
     }
-    if (-not $raw.Contains("$esc[?1049h")) {
-        throw 'The fullscreen console did not enter the alternate screen.'
-    }
+    # ConPTY can implement the buffer switch with a redraw. Verify its
+    # visible result and the original primary screen's later restoration.
+    Wait-PrismFullscreen $primaryMarker
     Send-PrismExpression ':quit'
     Wait-PrismText 'WINDOWS_SESSION_RESTORE_OK'
     if (-not $session.WaitForExit(10000) -or $session.ExitCode -ne 0) {
         throw 'The R process did not exit successfully.'
     }
     $session.FinishOutput()
+    Wait-PrismPrimaryScreen $primaryMarker
     $cursorControls = [regex]::Matches($session.Snapshot(),
-        '\x1b\](12;[^\x07\x1b]*|112)(?:\x07|\x1b\\)')
-    if (-not $cursorControls.Count -or $cursorControls[$cursorControls.Count - 1].Groups[1].Value -ne '112') {
+        '\x1b\](12;[^\x07\x1b]*|112;?)(?:\x07|\x1b\\)')
+    if (-not $cursorControls.Count -or $cursorControls[$cursorControls.Count - 1].Groups[1].Value -notmatch '^112;?$') {
         $observed = ($cursorControls | ForEach-Object { $_.Groups[1].Value }) -join ', '
         throw "Leaving the REPL did not forward the cursor-color reset through ConPTY. Observed OSC controls: $observed"
     }

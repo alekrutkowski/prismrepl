@@ -1,3 +1,99 @@
+# Validation of prismrepl 0.7.0.9024
+
+## Evidence from the failing run
+
+[GitHub Actions run 49248591433](https://github.com/alekrutkowski/prismrepl/actions/runs/49248591433)
+(attempt 1, commit `a9784f7c9863776a2472e5b14b2ea568335d350c`,
+version 0.7.0.9023, 14 December 2026) has four failing Windows console
+integration steps. All 12 R package checks report `Status: OK`; all 12 exact
+checked source archives validate. All 60 Ubuntu and 30 macOS terminal scripts
+pass. The four raw ConPTY transports, four independent native input round
+trips, four R paste/Unicode input probes and eight Windows launcher scenarios
+also pass. These are results for 0.7.0.9023, not the new revision.
+
+The remaining failures are:
+
+| Configuration               | Failure                                                   |
+| --------------------------- | --------------------------------------------------------- |
+| Windows x64, R release      | Exact alternate-screen entry escape absent from capture   |
+| Windows x64, R devel        | Exact alternate-screen entry escape absent from capture   |
+| Windows x64, R 4.5.0        | Ctrl+C leaves the ordinary shell-return line reader waiting |
+| Windows ARM64, R release    | Final cursor reset missing from ConPTY output              |
+
+## Targeted changes
+
+- Fix the Windows shell-return pause in `R/shell.R`. R 4.5.0's line editor
+  handles Ctrl+C by clearing and redrawing the current input instead of
+  returning to `readline()`'s caller. The pause now uses Prism's existing
+  native reader for explicit Enter, Ctrl+C and EOF, without re-entering the
+  fullscreen display. `on.exit()` restores its input handle on success,
+  error or interrupt. The POSIX path and unsupported-native fallback retain
+  `readline()`. The Windows integration test waits for the actual pause row
+  and native input mode before sending either continuation key.
+- Fix both production cursor-reset writers in `src/terminal.c`. Windows now
+  emits `ESC ] 112 ; BEL`, including the empty-payload separator. Older
+  Windows console parsers discard the delimiter-free command while still
+  in the numeric-parameter state. POSIX keeps its existing sequence. Both
+  buffered screen exit and cleanup use one shared constant. The live test
+  still requires the final cursor operation to be a reset, and accepts its
+  equivalent spellings with or without the separator.
+- Replace exact alternate-screen escape detection with a visible-screen
+  preservation test. A native-input handshake lets the host observe a seeded
+  primary-screen marker before entering Prism. The marker must disappear
+  from the actual fullscreen view and return after `:quit`. This detects
+  painting over the primary screen and missing restoration while supporting
+  ConPTY's differential redraws. Existing input, mode, color, resize and
+  process-exit assertions remain enabled.
+- Add screen-replay fixtures for both kinds of buffer transition, missing
+  restoration, and cursor-reset spellings. Add a C-backed offline regression
+  that compiles the actual production reset/write functions with small API
+  stubs and exercises the legacy OSC parser rule. Both check and release
+  workflows run it with their POSIX terminal safeguards. Add R shell-pause
+  tests for continuation keys, ignored input, errors, interrupts and cleanup.
+  No platform, package dependency or existing validation gate was removed.
+
+## Local verification of 0.7.0.9024
+
+The following checks passed:
+
+- 28 terminal-harness/readiness tests, including the full subprocess tests.
+- 13 Windows screen-replay fixtures.
+- 3 compiled cursor-reset regressions covering Windows and POSIX branches,
+  short writes, ordering, and untouched/inactive/already-reset cursors.
+- 7 documentation checks, 12 source-archive guard tests and 11 release-manifest
+  tests. Both workflow YAML files parse.
+- Native parser checks for every Unicode scalar value and 100,000 malformed
+  input cases under AddressSanitizer and UndefinedBehaviorSanitizer.
+  LeakSanitizer cannot run under this execution environment's ptrace tracing;
+  the successful local sanitizer run disabled leak detection only. The CI
+  sanitizer configuration is unchanged.
+
+The new R shell-pause regression cases are included but have not yet been run
+on this revision. Live Windows ConPTY execution and the updated hosted matrix
+remain pending. The C-backed cursor tests use API stubs and do not replace
+that end-to-end gate. No successful hosted result for 0.7.0.9024 is claimed.
+
+The full repository archive includes the workflow and terminal-harness fixes.
+The convenience source-format archive contains the package's 160 source files
+and excludes repository-only infrastructure. It is not an R CMD build output
+and does not invent a `Packaged` field. Build it with R before a strict source
+validation or CRAN check. The checked-source archive gate remains strict.
+
+## Primary implementation references
+
+- [R 4.5.0 Windows line editor](https://svn.r-project.org/R/tags/R-4-5-0/src/gnuwin32/getline/getline.c):
+  `gl_char_init()` and the Ctrl+C case in `gl_getline()`.
+- [R 4.5.0 console reader](https://svn.r-project.org/R/tags/R-4-5-0/src/gnuwin32/system.c):
+  `ThreadedReadConsole()` and its signal handling.
+- [Microsoft console parser, release 1.18](https://github.com/microsoft/terminal/blob/release-1.18/src/terminal/parser/stateMachine.cpp):
+  `_EventOscParam()` and `_EventOscString()`.
+- [Microsoft OSC dispatch, release 1.10](https://github.com/microsoft/terminal/blob/release-1.10/src/terminal/parser/OutputStateMachineEngine.cpp):
+  `ResetCursorColor` dispatches `SetCursorColor(INVALID_COLOR)`.
+- [Microsoft console dispatch, release 1.18](https://github.com/microsoft/terminal/blob/release-1.18/src/terminal/adapter/adaptDispatch.cpp):
+  `SetCursorColor()` and `SetColorTableEntry()` forward the operation in ConPTY.
+
+---
+
 # Validation of prismrepl 0.7.0.9023
 
 GitHub Actions run 48831570263 (attempt 1, 0.7.0.9022, 11 December 2026):

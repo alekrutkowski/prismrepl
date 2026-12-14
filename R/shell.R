@@ -47,9 +47,29 @@
 }
 
 #' Keep Foreground Shell Output Visible Before Restoring the Full Screen
+#'
+#' Windows Rterm versions differ in whether Ctrl+C ends readline(). Read the
+#' continuation keys with the native backend while leaving the ordinary
+#' screen visible, then restore its input mode before the editor resumes.
 #' @return NULL invisibly; an interrupt is handled by the caller's cleanup.
 #' @noRd
 .shell_pause <- function() {
-  if (interactive()) readline("Press Enter to return to Prism (Ctrl+C also returns): ")
-  invisible(NULL)
+  if (!interactive()) return(invisible(NULL))
+  prompt <- "Press Enter to return to Prism (Ctrl+C also returns): "
+  handle <- if (.Platform$OS.type == "windows") term_open(mouse = FALSE) else NULL
+  if (is.null(handle)) {
+    readline(prompt)
+    return(invisible(NULL))
+  }
+  on.exit(term_close(handle), add = TRUE)
+  term_write(prompt)
+  result <- repeat {
+    event <- term_read(handle, 50L)
+    if (identical(event$type, "eof") || (identical(event$type, "key") &&
+        (identical(event$key, "enter") ||
+         (identical(event$key, "c") && "ctrl" %in% event$modifiers)))) break
+  }
+  term_write("\r\n")
+  stopifnot("shell pause must finish without returning input" = is.null(result))
+  invisible(result)
 }

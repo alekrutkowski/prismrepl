@@ -8,7 +8,7 @@ Run in the extracted repository directory's parent (adjust the folder name as ne
 
 ```sh
 R CMD build prismrepl-main
-R CMD check --as-cran --no-manual prismrepl_0.7.0.9023.tar.gz
+R CMD check --as-cran --no-manual prismrepl_0.7.0.9024.tar.gz
 ```
 
 Remove `--no-manual` once LaTeX is working to check the complete PDF manual.
@@ -88,6 +88,21 @@ Run the offline readiness fixtures with `python3 tools/test-pty-options-ready.py
 on POSIX. They exercise the actual readiness predicates with simulated terminal
 frames, including closed input, numbered prompts and incomplete drafts.
 
+Windows checks replay the actual ConPTY output with
+`python tools/test-windows-screen-state.py`. Fullscreen restoration is verified
+by seeding the primary screen, observing that its marker disappears during
+fullscreen editing, and requiring it to return after `:quit`. This works when
+ConPTY emits screen redraws instead of forwarding alternate-buffer sequences.
+The host acknowledges the initial marker before the REPL starts, so a coalesced
+first frame cannot invalidate the check. The Windows shell pause uses native
+input for both <kbd>Enter</kbd> and <kbd>Ctrl</kbd>+<kbd>C</kbd>, including R 4.5.0.
+
+The cursor reset includes an empty OSC payload on Windows (`OSC 112 ; BEL`).
+Older console parsers require the separator before dispatching that command.
+The test still requires an actual reset after the last cursor tint. Run
+`python3 tools/test-windows-cursor-reset.py` with a C compiler on POSIX to check
+the production reset writers against the older parser behavior.
+
 ## Test coverage of the 0.7 features
 
 | Area                      | Automated checks                                                                                                                                                                                                                          |
@@ -135,7 +150,7 @@ benchmark script for both. In Bash, with the working directory at the repository
 ```sh
 mkdir -p "$HOME/prism-benchmark/baseline" "$HOME/prism-benchmark/candidate"
 R CMD INSTALL -l "$HOME/prism-benchmark/baseline" /path/to/prismrepl_0.6.10.tar.gz
-R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9023.tar.gz
+R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9024.tar.gz
 R_LIBS="$HOME/prism-benchmark/baseline" Rscript --vanilla tools/benchmark-enhancements.R baseline.tsv
 R_LIBS="$HOME/prism-benchmark/candidate" Rscript --vanilla tools/benchmark-enhancements.R candidate.tsv
 Rscript --vanilla tools/compare-enhancements.R baseline.tsv candidate.tsv

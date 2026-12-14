@@ -92,6 +92,16 @@ typedef struct {
 static terminal_state *active_terminal = NULL;
 static output_state *active_output = NULL;
 
+/* Older Windows console parsers discard an OSC terminated directly in the
+   numeric-parameter state. The empty string after ';' enters the OSC-string
+   state so BEL dispatches the reset and ConPTY can forward it to its host. */
+static const char cursor_reset_control[] =
+#ifdef _WIN32
+    "\033]112;\007";
+#else
+    "\033]112\007";
+#endif
+
 static void close_state(terminal_state *state);
 
 static input_token token(int kind, unsigned int value) {
@@ -185,7 +195,7 @@ static void reset_cursor_color(output_state *state) {
 #ifdef _WIN32
     destination.output = state->output;
 #endif
-    write_control(&destination, "\033]112\007");
+    write_control(&destination, cursor_reset_control);
     state->cursor_color[0] = '\0';
 }
 
@@ -329,7 +339,8 @@ SEXP C_term_write(SEXP text, SEXP synchronize, SEXP cursor) {
         cursor_change = active_output != NULL && active_output->active &&
             strcmp(requested_cursor, active_output->cursor_color) != 0;
         if (cursor_change) {
-            if (requested_cursor[0] == '\0') memcpy(cursor_control, "\033]112\007", 7U);
+            if (requested_cursor[0] == '\0')
+                memcpy(cursor_control, cursor_reset_control, sizeof(cursor_reset_control));
             else (void) snprintf(cursor_control, sizeof(cursor_control),
                 "\033]12;rgb:%c%c/%c%c/%c%c\007", requested_cursor[1], requested_cursor[2],
                 requested_cursor[3], requested_cursor[4], requested_cursor[5], requested_cursor[6]);

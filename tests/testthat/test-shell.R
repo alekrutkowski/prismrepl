@@ -197,6 +197,93 @@ test_that("external shell execution restores the screen on every exit path", {
   expect_identical(installer$entry, list(mode = "WARNING", elapsed = 9.25))
 })
 
+test_that("Windows shell pauses accept explicit continuation keys and always release input", {
+  run_pause <- function(events = list(), platform = "windows", native = TRUE,
+                        active = TRUE, fail_write = 0L) {
+    handle <- new.env(parent = emptyenv())
+    opened <- closed <- read <- 0L
+    output <- prompts <- character()
+    invoke <- .shell_pause
+    environment(invoke) <- list2env(list(
+      .Platform = list(OS.type = platform),
+      interactive = function() active,
+      term_open = function(mouse) {
+        expect_false(mouse)
+        opened <<- opened + 1L
+        if (native) handle else NULL
+      },
+      term_close = function(pointer) {
+        expect_identical(pointer, handle)
+        closed <<- closed + 1L
+        invisible(NULL)
+      },
+      term_write = function(text) {
+        output <<- c(output, text)
+        if (length(output) == fail_write) stop("pause output failed")
+        invisible(nchar(text, type = "bytes"))
+      },
+      term_read = function(pointer, timeout_ms) {
+        expect_identical(pointer, handle)
+        expect_identical(timeout_ms, 50L)
+        read <<- read + 1L
+        if (read > length(events)) stop("pause consumed unexpected input")
+        event <- events[[read]]
+        if (inherits(event, "condition")) stop(event)
+        event
+      },
+      readline = function(prompt) {
+        prompts <<- c(prompts, prompt)
+        "discarded input"
+      }), parent = environment(invoke))
+    result <- tryCatch(withVisible(invoke()), error = identity, interrupt = identity)
+    list(result = result, opened = opened, closed = closed, read = read,
+      output = output, prompts = prompts)
+  }
+  prompt <- "Press Enter to return to Prism (Ctrl+C also returns): "
+  key <- function(value, modifiers = character())
+    list(type = "key", key = value, modifiers = modifiers)
+  ignored <- list(list(type = "timeout"), list(type = "resize"),
+    list(type = "text", text = "c"), list(type = "paste", text = "\r\nc\003"),
+    key("escape"), key("c"), key("j", "ctrl"))
+  invisible(lapply(list(key("enter"), key("c", "ctrl"), list(type = "eof")), function(last) {
+    out <- run_pause(c(ignored, list(last)))
+    expect_identical(out$result, list(value = NULL, visible = FALSE))
+    expect_identical(out$opened, 1L)
+    expect_identical(out$closed, 1L)
+    expect_identical(out$read, length(ignored) + 1L)
+    expect_identical(out$output, c(prompt, "\r\n"))
+    expect_length(out$prompts, 0L)
+  }))
+  interrupted <- structure(list(message = "pause interrupted", call = NULL),
+    class = c("interrupt", "condition"))
+  invisible(lapply(list(simpleError("pause read failed"), interrupted), function(condition) {
+    out <- run_pause(list(condition))
+    expect_identical(out$result, condition)
+    expect_identical(out$closed, 1L)
+    expect_identical(out$output, prompt)
+  }))
+  invisible(lapply(1:2, function(stage) {
+    out <- run_pause(list(key("enter")), fail_write = stage)
+    expect_s3_class(out$result, "error")
+    expect_identical(conditionMessage(out$result), "pause output failed")
+    expect_identical(out$closed, 1L)
+  }))
+  posix <- run_pause(platform = "unix")
+  expect_identical(posix$result, list(value = NULL, visible = FALSE))
+  expect_identical(posix$opened, 0L)
+  expect_identical(posix$prompts, prompt)
+  unsupported <- run_pause(native = FALSE)
+  expect_identical(unsupported$result, posix$result)
+  expect_identical(unsupported$opened, 1L)
+  expect_identical(unsupported$closed, 0L)
+  expect_identical(unsupported$prompts, prompt)
+  inactive <- run_pause(active = FALSE)
+  expect_identical(inactive$result, posix$result)
+  expect_identical(inactive$opened, 0L)
+  expect_length(inactive$output, 0L)
+  expect_length(inactive$prompts, 0L)
+})
+
 test_that("native shell commands handle quoted scripts, arguments and nonzero status", {
   directory <- withr::local_tempdir(pattern = "prism shell ")
   withr::local_dir(directory)

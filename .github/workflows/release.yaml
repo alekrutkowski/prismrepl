@@ -127,6 +127,7 @@ jobs:
         run: |
           python3 tools/native/pty-termios.py
           python3 tools/test-pty-options-ready.py
+          python3 tools/test-windows-cursor-reset.py
           R CMD INSTALL .
           Rscript tools/test-appearance-independence.R
           Rscript tools/test-cran-worker.R

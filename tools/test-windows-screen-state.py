@@ -56,6 +56,56 @@ class ConptyScreenTests(unittest.TestCase):
         self.assertEqual(view['row'].strip(), '>')
         self.assertTrue(view['complete'] and view['visible'])
 
+    def test_primary_marker_is_hidden_and_restored_with_buffer_switches(self):
+        marker = b'PRISM_PRIMARY_BUFFER_SENTINEL'
+        seed = ESC + b'[2J' + ESC + b'[H' + marker + b'\r\nNATIVE_FULLSCREEN_READY\r\n'
+        fullscreen = (ESC + b'[2J' + ESC + b'[HPRISM REPL' +
+                      ESC + b'[5;1H [1] r> ' + ESC + b'[?25h')
+        self.assertIn(marker.decode(), state(seed, 10, 60)['screen'])
+        view = state(seed + ESC + b'[?1049h' + fullscreen, 10, 60)
+        self.assertIn('PRISM REPL', view['screen'])
+        self.assertNotIn(marker.decode(), view['screen'])
+        returned = state(seed + ESC + b'[?1049h' + fullscreen + ESC + b'[?1049l', 10, 60)
+        self.assertIn(marker.decode(), returned['screen'])
+        self.assertNotIn('PRISM REPL', returned['screen'])
+
+    def test_primary_marker_is_hidden_and_restored_with_conpty_redraws(self):
+        marker = b'PRISM_PRIMARY_BUFFER_SENTINEL'
+        seed = ESC + b'[2J' + ESC + b'[H' + marker + b'\r\nNATIVE_FULLSCREEN_READY\r\n'
+        fullscreen = (ESC + b'[2J' + ESC + b'[HPRISM REPL' +
+                      ESC + b'[5;1H [1] r> ' + ESC + b'[?25h')
+        # Older ConPTY can send rendered screen changes without either
+        # literal DECSET/DECRST. The preserved primary content is the proof.
+        view = state(seed + fullscreen, 10, 60)
+        self.assertIn('PRISM REPL', view['screen'])
+        self.assertNotIn(marker.decode(), view['screen'])
+        returned = state(seed + fullscreen + seed + b'WINDOWS_SESSION_RESTORE_OK', 10, 60)
+        self.assertIn(marker.decode(), returned['screen'])
+        self.assertNotIn('PRISM REPL', returned['screen'])
+        self.assertTrue(returned['complete'] and returned['visible'])
+
+    def test_exit_message_alone_does_not_restore_primary_screen(self):
+        seed = ESC + b'[HPRISM_PRIMARY_BUFFER_SENTINEL\r\n'
+        overwritten = ESC + b'[2J' + ESC + b'[HPRISM REPL' + ESC + b'[5;1H [1] r> '
+        # A check of the success text in the accumulated transcript would
+        # falsely pass if Prism painted over the original primary buffer.
+        broken = state(seed + overwritten + b'WINDOWS_SESSION_RESTORE_OK', 10, 60)
+        self.assertNotIn('PRISM_PRIMARY_BUFFER_SENTINEL', broken['screen'])
+        self.assertIn('PRISM REPL', broken['screen'])
+
+    def test_cursor_reset_accepts_empty_osc_payload_and_both_terminators(self):
+        # Older Windows OSC parsers require the separator before BEL. The
+        # host replay must recognize its reset semantics, including chunks.
+        for reset in (b'112', b'112;'):
+            for terminator in (b'\x07', ESC + b'\\'):
+                model = module.ConptyScreen(5, 40)
+                model.feed(ESC + b']12;#D4E5F6\x07')
+                self.assertEqual(model.cursor_color, '#D4E5F6')
+                model.feed(ESC + b']' + reset)
+                self.assertEqual(model.cursor_color, '#D4E5F6')
+                model.feed(terminator)
+                self.assertEqual(model.cursor_color, 'profile')
+
     def test_fragmented_utf8_escape_and_hidden_cursor_are_not_ready(self):
         data = ESC + b'[2;1H [2] r> '
         for suffix in (ESC + b'[?25', b'\xe6\xbc', ESC + b'[?2026h' + b'partial'):

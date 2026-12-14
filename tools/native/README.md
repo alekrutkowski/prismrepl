@@ -124,7 +124,9 @@ processing disabled and code page 437. The assertions verify that:
   and Alt+M inserts a pipe.
 - Resizing ConPTY changes the native viewport dimensions and paint coordinates
   stay within the resized viewport.
-- The output stream contains truecolor SGR and alternate-screen sequences.
+- The output stream contains truecolor SGR. A seeded primary-screen marker
+  disappears during fullscreen editing and returns after exit, including when
+  ConPTY expresses the buffer transitions as screen redraws.
 - Leaving the REPL restores the original output settings.
 
 `ConptyHost.cs`, `ConsoleInput.cs`, `windows-input-worker.ps1`,
@@ -141,7 +143,14 @@ worker queries only `CONIN$` and `GetConsoleMode`. For screen readiness,
 ConPTY output bytes with the same pure VT model used by the POSIX probes
 and additional differential-update operations. No `CONOUT$` readback or
 cursor-info call in a separate console client is required. The probe drains
-pending output before checking the final cursor reset. The launcher probe
+pending output before checking the final cursor reset. On Windows the reset
+uses `OSC 112 ; BEL`: the empty-payload separator is required by older console
+parsers. The strict final reset assertion accepts the equivalent forms with
+or without that separator. The Windows shell-return pause uses a temporary
+native input reader, because R 4.5.0's ordinary line reader can consume
+<kbd>Ctrl</kbd>+<kbd>C</kbd> without returning. The host checks the visible pause
+prompt and native input mode before sending either continuation key.
+The launcher probe
 uses explicit top-level activation on Windows, verifies a restored ordinary
 prompt and input mode (even when ConPTY redraws rather than forwarding an
 exact alternate-screen exit sequence), then executes an ordinary R command
