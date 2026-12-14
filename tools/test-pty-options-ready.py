@@ -8,6 +8,7 @@ import contextlib
 import io
 import json
 import os
+import struct
 import subprocess
 import sys
 import tempfile
@@ -194,6 +195,72 @@ class PromptReadinessTests(unittest.TestCase):
         model.feed(b"\x1b[25;1H")
         self.assertEqual(model.bad_cursor, [(24, 0, 24, 55)])
 
+    def test_explorer_filter_baseline_waits_for_final_navigation_frame(self):
+        model = Screen(30, 110)
+
+        def preview_frame(row):
+            return (b"\x1b[?2026h\x1b[2J\x1b[1;1HObject explorer: preview_frame"
+                    b"\x1b[3;1HChildren [Preview] Attributes" +
+                    f"\x1b[5;1H> {row}   {row}   entry_{row}".encode() +
+                    b"\x1b[29;1HRows 201-260 of 260\x1b[?2026l")
+
+        # A slower reader sees the second PageDown and each Up separately.
+        # The old 24[0-9] predicate returned at 248 before the four Up events.
+        final = preview_frame(244)
+        chunks = iter([preview_frame(row) for row in (248, 247, 246, 245)] +
+                      [final[:-1], final[-1:]])
+        observed = []
+
+        def collect(_seconds):
+            model.feed(next(chunks))
+            selected = re.search(r"(?m)^\s*>\s+(\d+)\b", model.text())
+            observed.append(int(selected.group(1)))
+
+        namespace = {"model": model, "collect": collect, "re": re,
+                     "time": SimpleNamespace(monotonic=lambda: len(observed) * .05),
+                     "process": SimpleNamespace(poll=lambda: None)}
+        load_definition(TOOLS / "pty-explorer.py", "wait_until", namespace)
+        wait_preview_row = load_definition(TOOLS / "pty-explorer.py", "wait_preview_row", namespace)
+        wait_preview_row(244)
+        self.assertEqual(observed, [248, 247, 246, 245, 245, 244])
+        before_filter = model.text()
+        model.feed(b"\x1b[?2026h\x1b[2J\x1b[1;1HFilter values: target\x1b[?2026l")
+        model.feed(final)
+        self.assertEqual(model.text(), before_filter)
+
+    def test_explorer_resized_filter_baseline_waits_for_complete_new_geometry(self):
+        model = Screen(30, 110)
+        model.feed(b"\x1b[?1049h")
+
+        def repaint(rows):
+            return (b"\x1b[?2026h\x1b[2J" + b"".join(
+                f"\x1b[{i};1H{'café-second' if i == 5 else 'row ' + str(i)}\x1b[K".encode()
+                for i in range(1, rows + 1)) + b"\x1b[?2026l")
+
+        model.feed(repaint(30))
+        resized = repaint(24)
+        chunks = iter([repaint(30), resized[:-1], resized[-1:]])
+        observed = []
+
+        def collect(_seconds):
+            model.feed(next(chunks))
+            observed.append((model.rows, model.columns, model.resize_target))
+
+        namespace = {"model": model, "collect": collect,
+                     "time": SimpleNamespace(monotonic=lambda: len(observed) * .05),
+                     "process": SimpleNamespace(pid=123, poll=lambda: None),
+                     "fcntl": SimpleNamespace(ioctl=mock.Mock()), "slave": 0,
+                     "termios": termios, "struct": struct,
+                     "os": SimpleNamespace(kill=mock.Mock()),
+                     "signal": SimpleNamespace(SIGWINCH=28)}
+        load_definition(TOOLS / "pty-explorer.py", "wait_until", namespace)
+        resize = load_definition(TOOLS / "pty-explorer.py", "resize", namespace)
+        resize(24, 58)
+        self.assertEqual(observed, [(30, 110, (24, 58)),
+                                    (30, 110, (24, 58)), (24, 58, None)])
+        self.assertIn("café-second", model.text())
+        self.assertFalse(model.bad_cursor)
+
     def test_editor_waits_for_native_mode_and_paste_open(self):
         model = Screen(8, 90)
         model.feed(b"\x1b[?1049h" + frame("[6] r> :files /tmp"))
@@ -334,12 +401,14 @@ class PromptReadinessTests(unittest.TestCase):
         self.assertIn('[Console]::OpenStandardOutput()', worker)
         self.assertIn('WriteLiteral($TargetProcessId, $text)', worker)
         native = (TOOLS / "native/ConsoleInput.cs").read_text(encoding="utf-8")
-        self.assertIn('Check(AttachConsole(pid)', native)
+        self.assertIn('bool attached = AttachConsole(pid);', native)
+        self.assertIn('WithTargetConsole(pid, () => {', native)
+        self.assertIn('targetHandle = target.Handle;', native)
         self.assertIn('CreateFileW("CONIN$"', native)
         self.assertIn('Check(WriteConsoleInputW(input, batch', native)
         self.assertIn('records[i] = KeyRecord(0, text[i], 0)', native)
         self.assertIn('offset += (int)written', native)
-        self.assertIn('FreeConsole();', native.split('} finally {', 1)[1])
+        self.assertIn('detach();', native.split('} finally {', 1)[1])
         self.assertIn('(mode & 7U) == 0 && (mode & 8U) != 0', native)
         self.assertIn('timer.ElapsedMilliseconds >= 10000', native)
 

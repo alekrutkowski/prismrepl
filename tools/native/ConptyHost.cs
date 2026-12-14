@@ -8,6 +8,7 @@ using System.Globalization;
 using System.Threading.Tasks;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 namespace PrismRepl.Tests {
@@ -194,7 +195,7 @@ namespace PrismRepl.Tests {
             inputWorker = Process.Start(info);
             if (inputWorker == null) throw new IOException("Native input worker did not start.");
             try { AwaitWorker("READY", 45000); }
-            catch { inputWorkerFailed = true; throw; }
+            catch (Exception error) { throw NativeInputFailure(error.Message, error); }
         }
 
         private void AwaitWorker(string expected, int milliseconds = 20000) {
@@ -218,12 +219,42 @@ namespace PrismRepl.Tests {
                 Task flush = inputWorker.StandardInput.FlushAsync();
                 if (!flush.Wait(20000)) throw new IOException("Native input worker flush timed out.");
                 return ReadWorker();
-            } catch { inputWorkerFailed = true; throw; }
+            } catch (Exception error) { throw NativeInputFailure(error.Message, error); }
         }
 
         private void SendNative(string request) {
             string response = RequestNative(request);
-            if (response != "OK") { inputWorkerFailed = true; throw new IOException("Native input worker: " + response); }
+            if (response != "OK") throw NativeInputFailure("Native input worker: " + response);
+        }
+
+        // Keep evidence in the workflow log as well as the raw artifact. An
+        // AttachConsole error alone cannot tell us whether the R child exited.
+        private IOException NativeInputFailure(string message, Exception cause = null) {
+            inputWorkerFailed = true;
+            StringBuilder details = new StringBuilder(message);
+            try {
+                if (process == IntPtr.Zero) details.Append("\nTarget process handle is unavailable.");
+                else if (HasExited) {
+                    uint code = ExitCode;
+                    details.AppendFormat(CultureInfo.InvariantCulture,
+                        "\nTarget PID {0} exited with code {1} (0x{1:X8}).", childPid, code);
+                    try { FinishOutput(); }
+                    catch (Exception error) { details.Append("\nOutput drain failed: ").Append(error.Message); }
+                } else details.AppendFormat(CultureInfo.InvariantCulture,
+                    "\nTarget PID {0} is still running.", childPid);
+            } catch (Exception error) { details.Append("\nTarget-state query failed: ").Append(error.Message); }
+            try {
+                string text = Snapshot();
+                int captured = text.Length;
+                text = text.Substring(Math.Max(0, text.Length - 20000));
+                text = Regex.Replace(text, @"\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)", "");
+                text = Regex.Replace(text, @"\x1b\[[0-?]*[ -/]*[@-~]", "");
+                text = Regex.Replace(text, @"\x1b[78]", "").Replace("\r", "");
+                details.AppendFormat(CultureInfo.InvariantCulture,
+                    "\nCaptured terminal output ({0} characters; final plain-text tail):\n", captured);
+                details.Append(text.Substring(Math.Max(0, text.Length - 10000)));
+            } catch (Exception error) { details.Append("\nTranscript capture failed: ").Append(error.Message); }
+            return new IOException(details.ToString(), cause);
         }
 
         public void SendOrdinaryLiteral(string text) {
@@ -238,7 +269,7 @@ namespace PrismRepl.Tests {
             string response = RequestNative("MODE");
             if (response == "NATIVE") return true;
             if (response == "ORDINARY") return false;
-            throw new IOException("Native input worker: " + response);
+            throw NativeInputFailure("Native input worker: " + response);
         }
 
         public void SendKey(int vk, int character, int modifiers) {

@@ -80,6 +80,11 @@ def wait_until(predicate, description, timeout=20):
     raise AssertionError(f"Missing live-screen state {description}\n{model.text()}")
 
 
+def wait_preview_row(row):
+    wait_until(lambda: re.search(rf"(?m)^\s*>\s+{row}\b", model.text()) is not None,
+               f"preview row {row} after all navigation keys")
+
+
 def send(text):
     os.write(master, text.encode("utf-8"))
 
@@ -91,10 +96,10 @@ def expression(text):
 
 
 def resize(rows, columns):
-    model.resize(rows, columns)
+    model.request_resize(rows, columns)
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, columns, 0, 0))
     os.kill(process.pid, signal.SIGWINCH)
-    collect(0.15)
+    wait_until(lambda: model.resize_target is None, f"complete redraw at {rows}x{columns}")
 
 
 def close_viewer():
@@ -122,7 +127,7 @@ try:
         'makeActiveBinding("guarded",function(v)stop("ACTIVE_BINDING_EXECUTED"),fixture); '
         'delayedAssign("deferred",stop("PROMISE_EXECUTED"),assign.env=fixture); '
         'prismrepl::repl(envir=fixture,config=prismrepl::repl_config(ui="fullscreen",'
-        'color=TRUE,color_depth=16777216L,settings_file=NULL,persist=FALSE,mouse=TRUE,'
+        'color=TRUE,synchronize=TRUE,color_depth=16777216L,settings_file=NULL,persist=FALSE,mouse=TRUE,'
         'status=c("objects","memory"),hyperlinks=FALSE));'
         'cat("EXPLORER_PTY_DONE\\n");q("no")'
     )
@@ -241,8 +246,9 @@ try:
     wait_for("entry_201")
     wait_for("Rows 201-260 of 260")
     send("\x1b[6~" * 2 + "\x1b[A" * 4)
-    wait_until(lambda: re.search(r"(?m)^\s*>\s+24[0-9]\b", model.text()) is not None,
-               "a scrolled preview selection before filtering")
+    # At 30 rows, two PageDown events select row 248; all four Up events
+    # must finish before saving the exact screen that Escape must restore.
+    wait_preview_row(244)
     before_filter = model.text()
     send("/")
     wait_for("Filter values:")

@@ -138,7 +138,15 @@ round-trip check uses `ReadConsoleInputW` and verifies the exact UTF-16 units
 and modifiers. The raw pipe transport check remains separate. Ordinary Rterm
 input uses a separate request that waits until Prism's native input mode is
 no longer active, since Rterm may leave processed input enabled. The native
-worker queries only `CONIN$` and `GetConsoleMode`. For screen readiness,
+worker queries only `CONIN$` and `GetConsoleMode`. Before writing any records,
+it tolerates a bounded retry of `AttachConsole` error 1 while the target remains
+alive. Other errors and target exit remain fatal; the record write itself is
+never retried by this policy. The portable `test-windows-console-input.ps1`
+exercises the actual retry loop with controlled API results and a simulated
+clock. The host includes the target PID, running/exited state, exit code when
+available, and a bounded transcript tail in failures. An exited child has its
+output drained before capture. The raw artifact remains available too.
+For screen readiness,
 `windows-screen-state.ps1` and `windows-screen-state.py` replay the actual
 ConPTY output bytes with the same pure VT model used by the POSIX probes
 and additional differential-update operations. No `CONOUT$` readback or

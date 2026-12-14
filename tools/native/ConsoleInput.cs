@@ -73,48 +73,162 @@ namespace PrismRepl.Tests {
         private static bool IsNativeMode(uint mode) {
             return (mode & 7U) == 0 && (mode & 8U) != 0;
         }
-        private static void Write(uint pid, Record[] records, bool ordinary = false) {
-            if (records.Length == 0) return;
-            // This method runs only in the isolated worker, never the CI host.
-            FreeConsole();
-            Check(AttachConsole(pid), "AttachConsole(target)");
-            IntPtr input = new IntPtr(-1);
+        internal struct AttachmentResult {
+            internal readonly bool Attached;
+            internal readonly int ErrorCode;
+            internal AttachmentResult(bool attached, int errorCode) {
+                Attached = attached;
+                ErrorCode = errorCode;
+            }
+        }
+        private static string AttachmentDiagnostic(uint pid, int attempts, int code,
+            string state, long elapsed, string reason) {
+            return "AttachConsole(target=" + pid + ") failed: " + reason +
+                "; attempts=" + attempts + "; Win32=" + code +
+                "; state=" + state + "; elapsed=" + elapsed + "ms";
+        }
+        private static bool AttachmentAlive(uint pid, int attempts, long elapsed, Func<bool> isAlive) {
+            try { return isAlive(); }
+            catch (Win32Exception error) {
+                throw new Win32Exception(error.NativeErrorCode, AttachmentDiagnostic(pid,
+                    attempts, error.NativeErrorCode, "unavailable", elapsed,
+                    "could not inspect retained target handle") + ": " + error.Message);
+            }
+        }
+        // The delegates expose the actual retry boundary for deterministic tests.
+        // Only attachment is retried. The operation runs once, after attachment,
+        // and any input-write/readiness error propagates without resubmission.
+        internal static T WithAttachment<T>(uint pid, Func<AttachmentResult> attach,
+            Func<bool> isAlive, Func<long> milliseconds, Action<int> pause,
+            Action detach, Func<T> operation) {
+            const int limit = 1000;
+            int attempts = 0;
+            int code = 0;
+            long start = milliseconds();
             try {
-                // The worker has redirected control pipes. Never use its
-                // standard input handle as the console input buffer.
-                input = CreateFileW("CONIN$", 0xC0000000U, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
-                Check(input != new IntPtr(-1), "CreateFileW(CONIN$)");
-                // A transcript marker can appear before Prism opens its next
-                // native editor. Wait for raw console mode; never inject into
-                // the R top-level cooked reader by accident.
-                Stopwatch timer = Stopwatch.StartNew();
                 while (true) {
-                    uint mode;
-                    Check(GetConsoleMode(input, out mode), "GetConsoleMode");
-                    // Rterm can leave processed input on (mode=1), or
-                    // use its own unprocessed reader. Neither is Prism's
-                    // native input mode. Callers verify ordinary prompts.
-                    if (ordinary ? !IsNativeMode(mode) : IsNativeMode(mode)) break;
-                    if (timer.ElapsedMilliseconds >= 10000)
-                        throw new TimeoutException("Native console input did not open; mode=" + mode);
-                    Thread.Sleep(20);
+                    long elapsed = milliseconds() - start;
+                    if (!AttachmentAlive(pid, attempts, elapsed, isAlive))
+                        throw new InvalidOperationException(AttachmentDiagnostic(pid,
+                            attempts, code, "exited", milliseconds() - start,
+                            "target exited before attachment attempt"));
+                    elapsed = milliseconds() - start;
+                    // Bound retries after failure, not the first native call:
+                    // scheduler delay before a successful call is not a failure.
+                    if (attempts > 0 && elapsed >= limit)
+                        throw new TimeoutException(AttachmentDiagnostic(pid, attempts,
+                            code, "alive", elapsed, "attachment deadline expired"));
+                    ++attempts;
+                    AttachmentResult result = attach();
+                    code = result.ErrorCode;
+                    if (result.Attached) {
+                        if (!AttachmentAlive(pid, attempts, milliseconds() - start, isAlive))
+                            throw new InvalidOperationException(AttachmentDiagnostic(pid,
+                                attempts, code, "exited", milliseconds() - start,
+                                "target exited after successful attachment"));
+                        break;
+                    }
+                    // A failed call can leave a partial console association.
+                    // Clear it before either reporting the error or retrying.
+                    detach();
+                    bool alive = AttachmentAlive(pid, attempts, milliseconds() - start, isAlive);
+                    elapsed = milliseconds() - start;
+                    if (code != 1)
+                        throw new Win32Exception(code, AttachmentDiagnostic(pid, attempts,
+                            code, alive ? "alive" : "exited", elapsed,
+                            "non-retryable attachment error") + ": " + new Win32Exception(code).Message);
+                    if (!alive)
+                        throw new InvalidOperationException(AttachmentDiagnostic(pid,
+                            attempts, code, "exited", elapsed, "target exited after failed attachment"));
+                    if (elapsed >= limit)
+                        throw new TimeoutException(AttachmentDiagnostic(pid, attempts,
+                            code, "alive", elapsed, "attachment deadline expired"));
+                    pause((int)Math.Min(20L, limit - elapsed));
                 }
-                int offset = 0;
-                while (offset < records.Length) {
-                    int count = Math.Min(1024, records.Length - offset);
-                    Record[] batch = new Record[count];
-                    Array.Copy(records, offset, batch, 0, count);
-                    uint written;
-                    Check(WriteConsoleInputW(input, batch, (uint)count, out written), "WriteConsoleInputW");
-                    if (written == 0 || written > count) throw new InvalidOperationException("Invalid console write count");
-                    offset += (int)written;
-                }
+                return operation();
             } finally {
-                if (input != new IntPtr(-1)) CloseHandle(input);
                 // Detach between requests so this worker cannot keep the
                 // pseudoconsole alive after the tested process exits.
-                FreeConsole();
+                detach();
             }
+        }
+        private static T WithTargetConsole<T>(uint pid, Func<T> operation) {
+            // This method runs only in the isolated worker, never the CI host.
+            FreeConsole();
+            Process target = null;
+            IntPtr targetHandle;
+            try {
+                target = Process.GetProcessById((int)pid);
+                // Keep this process handle open throughout attachment and the
+                // operation. A recycled PID must never select another target.
+                targetHandle = target.Handle;
+            } catch (Win32Exception error) {
+                if (target != null) target.Dispose();
+                throw new Win32Exception(error.NativeErrorCode, AttachmentDiagnostic(pid,
+                    0, error.NativeErrorCode, "unavailable", 0,
+                    "could not retain target process handle") + ": " + error.Message);
+            } catch (ArgumentException error) {
+                if (target != null) target.Dispose();
+                throw new InvalidOperationException(AttachmentDiagnostic(pid, 0, 0,
+                    "unavailable", 0, "target is unavailable before attachment"), error);
+            } catch (InvalidOperationException error) {
+                if (target != null) target.Dispose();
+                throw new InvalidOperationException(AttachmentDiagnostic(pid, 0, 0,
+                    "exited", 0, "target exited before retaining its process handle"), error);
+            }
+            using (target) {
+                Stopwatch timer = Stopwatch.StartNew();
+                return WithAttachment(pid, () => {
+                    bool attached = AttachConsole(pid);
+                    return new AttachmentResult(attached, attached ? 0 : Marshal.GetLastWin32Error());
+                }, () => {
+                    uint state = WaitForSingleObject(targetHandle, 0);
+                    if (state == 258) return true;
+                    if (state == 0) return false;
+                    int code = Marshal.GetLastWin32Error();
+                    throw new Win32Exception(code, "WaitForSingleObject(target) failed");
+                }, () => timer.ElapsedMilliseconds, Thread.Sleep, () => { FreeConsole(); }, operation);
+            }
+        }
+        private static void Write(uint pid, Record[] records, bool ordinary = false) {
+            if (records.Length == 0) return;
+            WithTargetConsole(pid, () => {
+                IntPtr input = new IntPtr(-1);
+                try {
+                    // The worker has redirected control pipes. Never use its
+                    // standard input handle as the console input buffer.
+                    input = CreateFileW("CONIN$", 0xC0000000U, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                    Check(input != new IntPtr(-1), "CreateFileW(CONIN$)");
+                    // A transcript marker can appear before Prism opens its next
+                    // native editor. Wait for raw console mode; never inject into
+                    // the R top-level cooked reader by accident.
+                    Stopwatch timer = Stopwatch.StartNew();
+                    while (true) {
+                        uint mode;
+                        Check(GetConsoleMode(input, out mode), "GetConsoleMode");
+                        // Rterm can leave processed input on (mode=1), or
+                        // use its own unprocessed reader. Neither is Prism's
+                        // native input mode. Callers verify ordinary prompts.
+                        if (ordinary ? !IsNativeMode(mode) : IsNativeMode(mode)) break;
+                        if (timer.ElapsedMilliseconds >= 10000)
+                            throw new TimeoutException("Native console input did not open; mode=" + mode);
+                        Thread.Sleep(20);
+                    }
+                    int offset = 0;
+                    while (offset < records.Length) {
+                        int count = Math.Min(1024, records.Length - offset);
+                        Record[] batch = new Record[count];
+                        Array.Copy(records, offset, batch, 0, count);
+                        uint written;
+                        Check(WriteConsoleInputW(input, batch, (uint)count, out written), "WriteConsoleInputW");
+                        if (written == 0 || written > count) throw new InvalidOperationException("Invalid console write count");
+                        offset += (int)written;
+                    }
+                    return true;
+                } finally {
+                    if (input != new IntPtr(-1)) CloseHandle(input);
+                }
+            });
         }
         public static void WriteLiteral(uint pid, string text) { Write(pid, LiteralRecords(text)); }
         public static void WriteKey(uint pid, int key, int character, int modifiers) {
@@ -127,19 +241,18 @@ namespace PrismRepl.Tests {
         // Query input readiness only. Reading the screen buffer of a
         // different ConPTY client is not a portable console operation.
         public static bool NativeInputReady(uint pid) {
-            FreeConsole();
-            Check(AttachConsole(pid), "AttachConsole(target)");
-            IntPtr input = new IntPtr(-1);
-            try {
-                input = CreateFileW("CONIN$", 0x80000000U, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
-                Check(input != new IntPtr(-1), "CreateFileW(CONIN$)");
-                uint mode;
-                Check(GetConsoleMode(input, out mode), "GetConsoleMode");
-                return IsNativeMode(mode);
-            } finally {
-                if (input != new IntPtr(-1)) CloseHandle(input);
-                FreeConsole();
-            }
+            return WithTargetConsole(pid, () => {
+                IntPtr input = new IntPtr(-1);
+                try {
+                    input = CreateFileW("CONIN$", 0x80000000U, 3, IntPtr.Zero, 3, 0, IntPtr.Zero);
+                    Check(input != new IntPtr(-1), "CreateFileW(CONIN$)");
+                    uint mode;
+                    Check(GetConsoleMode(input, out mode), "GetConsoleMode");
+                    return IsNativeMode(mode);
+                } finally {
+                    if (input != new IntPtr(-1)) CloseHandle(input);
+                }
+            });
         }
         // Standalone real-console transport check. No R or Prism code involved.
         public static void VerifyRoundTrip() {

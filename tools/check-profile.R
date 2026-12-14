@@ -31,6 +31,85 @@
   tokens[nzchar(tokens)]
 }
 
+#' Retain a Bounded Tail of Captured Subprocess Output
+#' @param output Captured character output, possibly empty or NULL.
+#' @param limit Maximum number of captured characters to retain.
+#' @return One nonempty diagnostic string.
+#' @noRd
+.prism_check_output <- function(output, limit = 4000L) {
+  stopifnot("captured output must be character or NULL" = is.null(output) || is.character(output),
+    "output limit must be a positive whole number" = is.numeric(limit) && length(limit) == 1L &&
+      is.finite(limit) && limit >= 1 && limit == trunc(limit))
+  text <- paste(output, collapse = "\n")
+  size <- nchar(text)
+  out <- if (!nzchar(text)) "<empty>" else if (size > limit)
+    paste0("<truncated; last ", limit, " characters>\n", substring(text, size - limit + 1L)) else text
+  stopifnot("output diagnostic must be one nonempty string" = is.character(out) &&
+    length(out) == 1L && !is.na(out) && nzchar(out))
+  out
+}
+
+#' Read One Compiler Setting Without an Independent Shorter Deadline
+#' @param r R executable used by the enclosing, bounded profile probe.
+#' @param variable Compiler configuration variable to query.
+#' @param defaults Whether to exclude user and site Makevars files.
+#' @return A successful status and the captured configuration text.
+#' @noRd
+.prism_check_config <- function(r, variable, defaults = FALSE) {
+  stopifnot("r must be one executable path" = is.character(r) && length(r) == 1L && !is.na(r) && nzchar(r),
+    "configuration variable must be nonempty" = is.character(variable) && length(variable) == 1L &&
+      !is.na(variable) && nzchar(variable),
+    "defaults must be one logical value" = is.logical(defaults) && length(defaults) == 1L && !is.na(defaults))
+  mode <- if (defaults) "default" else "active"
+  label <- paste0("R CMD config ", variable, " (", mode, ")")
+  # Captured by the parent, including when its shared deadline kills the worker.
+  cat("Compiler configuration query: ", label, "\n", sep = "", file = stderr())
+  args <- c("CMD", "config", if (defaults) c("--no-user-files", "--no-site-files"), variable)
+  # processx::run() owns one deadline for startup and all eight queries, and
+  # kills the child process tree. Do not divide that budget into smaller limits.
+  output <- tryCatch(suppressWarnings(system2(r, args, stdout = TRUE, stderr = TRUE,
+    timeout = 0)), error = function(error) stop(paste0(label, " could not execute: ",
+      conditionMessage(error)), call. = FALSE))
+  status <- attr(output, "status")
+  status <- if (is.null(status)) 0L else as.integer(status)
+  if (!identical(status, 0L)) stop(paste0(label, " failed; exit status: ",
+    paste(status, collapse = ", "),
+    if (!is.null(attr(output, "errmsg"))) paste0("\nExecution error: ", attr(output, "errmsg")),
+    "\nCaptured stdout/stderr:\n", .prism_check_output(output)), call. = FALSE)
+  out <- list(status = status, output = as.character(output))
+  stopifnot("configuration query must return successful captured text" =
+    identical(out$status, 0L) && is.character(out$output))
+  out
+}
+
+#' Require Successful Probe Completion Before Reading Its Result
+#' @param result Captured processx::run() result.
+#' @param path Private result file written by the worker.
+#' @param timeout Shared subprocess deadline in seconds.
+#' @return The serialized worker result, after successful completion.
+#' @noRd
+.prism_check_result <- function(result, path, timeout) {
+  stopifnot("probe process result must be a list" = is.list(result),
+    "probe result path must be nonempty" = is.character(path) && length(path) == 1L && !is.na(path) && nzchar(path),
+    "probe deadline must be positive" = is.numeric(timeout) && length(timeout) == 1L &&
+      is.finite(timeout) && timeout > 0)
+  present <- file.exists(path) && !dir.exists(path)
+  fail <- function(reason) stop(paste0("The matching R startup/profile probe failed: ", reason,
+    "\nExit status: ", if (length(result$status)) paste(result$status, collapse = ", ") else "<unavailable>",
+    "\nTimed out: ", if (length(result$timeout)) paste(result$timeout, collapse = ", ") else "<unavailable>",
+    "\nShared deadline: ", timeout, " seconds",
+    "\nResult file: ", if (present) "present" else "missing",
+    "\nCaptured stdout:\n", .prism_check_output(result$stdout, 8000L),
+    "\nCaptured stderr:\n", .prism_check_output(result$stderr, 8000L)), call. = FALSE)
+  if (!identical(result$status, 0L) || !identical(result$timeout, FALSE) || !present)
+    fail("successful exit and a result file are both required")
+  out <- tryCatch(readRDS(path), error = function(error)
+    fail(paste0("the result file could not be read: ", conditionMessage(error))))
+  if (!is.list(out)) fail("the result file did not contain a metadata list")
+  stopifnot("successful probe result must be a metadata list" = is.list(out))
+  out
+}
+
 #' Probe the Environment of the Standard Checker in a Fresh R Process
 #' @param request_path Private serialized request from prism_check_context().
 #' @return NULL invisibly; the result is written to the requested private path.
@@ -60,18 +139,10 @@
   fields <- c("_R_CHECK_COMPILATION_FLAGS_", "_R_CHECK_COMPILATION_FLAGS_KNOWN_",
     "_R_CHECK_SYSTEM_CLOCK_", "_R_CHECK_FUTURE_FILE_TIMESTAMPS_",
     "_R_CHECK_FUTURE_FILE_TIMESTAMPS_LEEWAY_", "PRISMREPL_CHECK_PROFILE_TOKEN")
-  query <- function(variable, defaults = FALSE) {
-    args <- c("CMD", "config", if (defaults) c("--no-user-files", "--no-site-files"), variable)
-    output <- suppressWarnings(system2(request$r, args, stdout = TRUE, stderr = TRUE,
-      timeout = request$command_timeout))
-    status <- attr(output, "status")
-    list(status = if (is.null(status)) 0L else as.integer(status), output = as.character(output))
-  }
+  query <- function(variable, defaults = FALSE) .prism_check_config(request$r, variable, defaults)
   variables <- c("CC", "CFLAGS", "CPPFLAGS", "CPICFLAGS")
   config <- list(active = stats::setNames(lapply(variables, query), variables),
     default = stats::setNames(lapply(variables, query, defaults = TRUE), variables))
-  stopifnot("compiler configuration queries must succeed" = all(vapply(
-    c(config$active, config$default), function(x) identical(x$status, 0L), logical(1L))))
   result <- list(r = normalizePath(request$r, winslash = "/", mustWork = TRUE),
     runtime = list(version = as.character(getRversion()), home = before_home,
       architecture = .Platform$r_arch, platform = R.version$platform),
@@ -91,7 +162,8 @@
 #' @param directory Existing private staging directory owned by the caller.
 #' @param profile NULL preserves normal profile selection; a string explicitly
 #'   selects that profile, with an empty string disabling the original profile.
-#' @param timeout Maximum subprocess time in seconds.
+#' @param timeout Maximum total time in seconds for startup and all compiler
+#'   queries. The parent terminates the worker and its child process tree.
 #' @param workdir Exact working directory of the later R CMD check process.
 #' @return A list of runtime identity, profile metadata, selected settings and
 #'   active/default C compiler configuration. No complete environment or profile
@@ -118,9 +190,10 @@ prism_check_context <- function(r, directory, profile = NULL, timeout = 30,
   result_path <- file.path(staging, "result.rds")
   expected <- if (is.null(profile)) NULL else if (nzchar(profile))
     .prism_check_path(profile) else ""
-  request <- list(r = r, expected_profile = expected, result = result_path,
-    command_timeout = max(1L, as.integer(timeout / 10)))
+  request <- list(r = r, expected_profile = expected, result = result_path)
   writeLines(c(".prism_check_path <-", deparse(.prism_check_path, width.cutoff = 100L),
+    ".prism_check_output <-", deparse(.prism_check_output, width.cutoff = 100L),
+    ".prism_check_config <-", deparse(.prism_check_config, width.cutoff = 100L),
     "worker <-", deparse(.prism_check_worker, width.cutoff = 100L),
     "worker(commandArgs(trailingOnly = TRUE)[[1L]])"), script, useBytes = TRUE)
   saveRDS(request, request_path)
@@ -130,9 +203,7 @@ prism_check_context <- function(r, directory, profile = NULL, timeout = 30,
   result <- processx::run(r, c("--no-restore", "--no-save", "--no-echo",
     paste0("--file=", script), "--args", request_path), env = environment,
     wd = workdir, timeout = timeout, error_on_status = FALSE, cleanup_tree = TRUE)
-  stopifnot("the matching R startup/profile probe must finish successfully" =
-    identical(result$status, 0L) && file.exists(result_path))
-  out <- readRDS(result_path)
+  out <- .prism_check_result(result, result_path, timeout)
   stopifnot("probe must return complete runtime and configuration metadata" = is.list(out) &&
     identical(out$r, r) && identical(out$working_directory, workdir) &&
     is.list(out$runtime) && is.list(out$profile) &&

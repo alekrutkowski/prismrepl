@@ -8,13 +8,14 @@ Run in the extracted repository directory's parent (adjust the folder name as ne
 
 ```sh
 R CMD build prismrepl-main
-R CMD check --as-cran --no-manual prismrepl_0.7.0.9025.tar.gz
+R CMD check --as-cran --no-manual prismrepl_0.7.0.9026.tar.gz
 ```
 
 Remove `--no-manual` once LaTeX is working to check the complete PDF manual.
-The convenience source-format download lacks R-generated `Packaged` metadata;
-rebuild with R before a release/CRAN check. The repository's strict archive gate
-continues to require an actual R-built archive.
+The 0.7.0.9026 source download is built with `R CMD build` and includes its
+R-generated `Packaged` metadata. Check that exact tarball before release or CRAN
+submission. Earlier convenience source-format downloads must first be rebuilt
+with R. The strict archive gate requires an actual R-built archive.
 
 ## Documentation checks
 
@@ -73,11 +74,14 @@ console and launcher probes and the POSIX `tools/run-terminal-probes.py` runner
 report each independent probe failure and fail the job if any probe fails.
 Installation and prerequisite checks still fail immediately on error.
 
-The full-screen, option, documentation and file-browser probes enable optional
+The full-screen, explorer, option, documentation and file-browser probes enable optional
 synchronized output to inspect complete frames instead of partial PTY reads.
 During a resize, the VT model retains the old geometry for queued old-size
 frames until a complete repaint at the new size arrives. Cursor bounds are still
-checked. Before sending a command from a reopened editor, check its real native
+checked. The explorer waits for the final requested row after all navigation
+keys before saving the exact screen that filter cancellation must restore;
+an intermediate selection cannot satisfy this checkpoint. Before sending a
+command from a reopened editor, check its real native
 tty flags, current draft and bracketed-paste lifetime. The rich-documentation
 probe explicitly selects the midnight palette and uses a private clipboard
 helper. The shell probe checks the full restored terminal state after `repl()`
@@ -117,6 +121,30 @@ pwsh -NoLogo -NoProfile -File tools/test-windows-session-completion.ps1
 The fixture withholds the final output until drainage, and also checks real
 failure cases such as a missing marker, nonzero exit, timeout and drain error.
 Both Windows workflows run these cases before their live ConPTY probes.
+
+The native Windows input worker may retry `AttachConsole` only when it reports
+`ERROR_INVALID_FUNCTION` (Win32 error 1), before any key records are written.
+The retry is bounded and checks the target process; other errors, target exit
+and an exhausted deadline still fail. The input operation itself is not
+replayed. This accommodates an intermittent attachment failure also reported
+in [DisplayCAL's merged workaround](https://github.com/eoyilmaz/displaycal-py3/pull/994).
+Run the portable input-policy regression cases with:
+
+```powershell
+pwsh -NoLogo -NoProfile -File tools/test-windows-console-input.ps1
+```
+
+Compiler/profile probes use one total subprocess deadline for R startup and
+all eight compiler queries. Individual `R CMD config` calls no longer receive
+one tenth of that budget. A failure reports the query, child exit status,
+timeout flag, result-file state and bounded captured output. The outer
+`processx::run()` deadline and process-tree cleanup remain enabled. Run the
+profile and persistent-repair regressions with:
+
+```sh
+Rscript --no-init-file --no-site-file tools/test-check-profile.R
+Rscript --no-init-file --no-site-file tools/test-fix-check-flags.R
+```
 
 ## Test coverage of the 0.7 features
 
@@ -165,7 +193,7 @@ benchmark script for both. In Bash, with the working directory at the repository
 ```sh
 mkdir -p "$HOME/prism-benchmark/baseline" "$HOME/prism-benchmark/candidate"
 R CMD INSTALL -l "$HOME/prism-benchmark/baseline" /path/to/prismrepl_0.6.10.tar.gz
-R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9025.tar.gz
+R CMD INSTALL -l "$HOME/prism-benchmark/candidate" /path/to/prismrepl_0.7.0.9026.tar.gz
 R_LIBS="$HOME/prism-benchmark/baseline" Rscript --vanilla tools/benchmark-enhancements.R baseline.tsv
 R_LIBS="$HOME/prism-benchmark/candidate" Rscript --vanilla tools/benchmark-enhancements.R candidate.tsv
 Rscript --vanilla tools/compare-enhancements.R baseline.tsv candidate.tsv

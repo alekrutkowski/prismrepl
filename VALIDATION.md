@@ -1,3 +1,140 @@
+# Validation of prismrepl 0.7.0.9026
+
+## Evidence and limits
+
+[Run 49265521726](https://github.com/alekrutkowski/prismrepl/actions/runs/49265521726)
+checked version 0.7.0.9025 at commit
+`3c15bc2a8b3a58dc895cd9cd75bceb9f4ed4d814` on 14 December 2026.
+Its complete GitHub job metadata reports eight successful jobs, three failures
+and one cancellation. The preceding run 49257001682 had eleven successful
+jobs and one failure. The overall workflow result therefore deteriorated.
+
+All eleven package checks that ran report `Status: OK`; their eleven exact
+source archives validate. The five completed POSIX jobs pass 74 of 75 terminal
+scripts. Three of four Windows console probes pass. Both independent Windows
+transports pass in all four configurations, and all eight Windows launcher
+scenarios pass. The previous final-output launcher failure did not recur.
+
+| Job                         | Observed failure or cancellation                                      | Evidence status                                                   |
+| --------------------------- | --------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| macOS Intel, R release      | Explorer screen differs after cancelling a value filter               | Premature baseline capture is reproducible with delayed frames     |
+| Windows ARM64, R release    | `AttachConsole` returns Win32 error 1 before the completion Tab is sent | Transport failure observed; exact OS cause is not established       |
+| Windows x64, R 4.5.0        | Compiler/profile subprocess fails without its captured error           | Original child error was discarded; three-second limit is a risk   |
+| macOS ARM64, R release      | Job never acquires a hosted runner                                     | GitHub explicitly reports runner capacity constraints              |
+
+The cancelled job has no steps or runner assigned. GitHub's annotations say
+it was not acquired by a hosted runner after repeated attempts and mention
+macOS ARM64 capacity constraints. This was not an executed package failure.
+
+The exact tested GitHub commit was downloaded and all 320 files matched the
+delivered 0.7.0.9025 repository ZIP byte for byte.
+
+The failed explorer and compiler/profile implementations were byte-identical
+in the delivered 0.7.0.9024 and 0.7.0.9025 ZIPs. The Windows input worker and
+ConPTY host were also unchanged. The new final-output helper is called after
+`:quit`; the ARM64 failure occurs earlier, while entering a completion example.
+The source comparison identifies failures in existing test/probe paths.
+The earlier individual fixes had not stabilized all CI checks.
+
+## Corrections in this revision
+
+### Explorer synchronization
+
+The navigation fixture sends two PageDown events and four Up events. Its old
+predicate accepted any row from 240 through 249, so it could save the screen
+at an intermediate row such as 248 instead of the final row 244. The later
+filter cancellation correctly restored row 244 and then failed the premature
+comparison. The probe now waits for row 244 and complete synchronized frames.
+Resizing similarly waits for a complete redraw at the new dimensions before
+saving the second cancellation baseline. Both exact screen-equality checks
+remain in place.
+
+Two deterministic regressions replay delayed intermediate selections and a
+fragmented resized frame. Both reject the original behavior from 0.7.0.9025
+and pass with the correction. The actual explorer integration probe also passes
+under the local R 4.5.0 Linux runtime, including filtering, resizing, arrays,
+unchanged data and terminal restoration.
+
+### Windows attachment and evidence
+
+The supplied ARM64 artifact ends at prompt 29 while the first character of
+the completion example is being rendered. The workflow records a failure to
+attach the isolated input worker before writing the Tab record. Neither the
+old exception nor that capture records the child's final process state.
+
+A [merged DisplayCAL workaround](https://github.com/eoyilmaz/displaycal-py3/pull/994)
+documents the same intermittent `AttachConsole` error with a still-running
+child and successful short retries. It does not identify the Windows kernel
+root cause. This revision applies a narrow bounded attachment policy for
+error 1, before any input is written, while retaining target-process liveness
+checks. Other errors, target exit and an exhausted retry window still fail.
+The input operation itself is not retried. The Windows workflows run portable
+regressions for this policy before the existing live transport and R probes.
+
+The host now includes the target PID, running/exited state, exit code when
+available, and a bounded plain-text transcript tail in input failures. When
+the child has exited, the host attempts the existing final output drain first.
+Diagnostic failures are appended without replacing the original input error.
+This preserves useful evidence directly in the workflow log as well as in
+the uploaded raw transcript.
+
+### Compiler/profile subprocesses
+
+Each parent probe already had a 30-second total deadline. It additionally gave
+each of eight `R CMD config` queries only three seconds. The artificial inner
+limit is removed; startup and all queries share the same bounded parent budget,
+with process-tree cleanup retained. There are no compiler-probe retries.
+
+A failed query identifies its active/default mode, variable, exit status and
+captured output. The parent includes its child exit status, timeout flag,
+result-file state and bounded stdout/stderr. Query-start markers identify the
+last operation even if the outer deadline expires. Unreadable, missing or
+incorrectly typed result files still fail.
+
+The original Windows child error cannot be recovered from the supplied log:
+the old assertion discarded both captured streams and removed its staging
+directory. The three-second deadline is therefore a plausible contributor,
+not a proven explanation. This revision fixes that deadline design and the
+loss of evidence without claiming an established Windows root cause.
+
+## Local verification
+
+- The package compiled and installed successfully with R 4.5.0 on Linux.
+- The complete live explorer probe passed with its corrected synchronization.
+- Both full offline R scripts, `test-check-profile.R` and
+  `test-fix-check-flags.R`, passed. Their cases include real child startup exit
+  23, a serialized default-CPPFLAGS failure with exit status 19, missing and
+  corrupt results, diagnostic bounds, no query retries and private cleanup.
+- A separate real query-timeout fixture confirmed that a started compiler
+  descendant was terminated by the five-second outer deadline, its current
+  active-CC query was retained in the error, and its staging directory was
+  removed. The short startup-watchdog test is a separate, narrower check.
+- All 31 terminal-harness safeguards and all seven documentation checks passed.
+- All 12 Windows attachment-policy cases and the existing ten final-output
+  completion cases passed in PowerShell 7.6.6. The attachment tests call the
+  actual C# retry loop and cover recovery, failure, exit and non-repetition of
+  input. Successful attachment is accepted even after a scheduling delay;
+  the one-second window bounds retries, not already successful calls.
+- The updated ConPTY host compiled with PowerShell 7.6.6. A separate managed
+  diagnostic-path check retained the original exception, stripped terminal
+  controls, set the failure flag and preserved the original cause when
+  transcript capture itself failed.
+- `R CMD build` produced the source tarball with genuine `Packaged` metadata;
+  the strict archive gate accepted its 160 source files and exact installed
+  guide. This replaces the earlier manually assembled convenience format.
+
+The Windows retry policy uses controlled API results in its portable tests;
+those tests do not execute Win32 APIs. The new hosted Windows and macOS matrix
+has not run yet. The cancelled ARM64 macOS job also needs runner availability.
+A green GitHub result for 0.7.0.9026 is not claimed.
+
+All 57 pre-existing files under `R/`, `src/` and `inst/launch/` remain byte-for-byte
+identical to 0.7.0.9025. This revision changes test/developer infrastructure,
+version metadata and documentation. No platform, package test or live terminal
+validation requirement was removed.
+
+---
+
 # Validation of prismrepl 0.7.0.9025
 
 ## Evidence from the failing run
